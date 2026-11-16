@@ -15,4 +15,4 @@ local_test_platform.sql and validate_combined_schema.sql are prior isolated
 PostgreSQL fixtures. Do not execute the platform fixture on hosted Supabase.
 This integration did not rerun their full PostgreSQL restoration: Docker's
 Linux engine was unavailable. The new migration was tested separately in PGlite.
-See ../../docs/MARKETPLACE_INTEGRATION.md for the active setup order.
+See the [project README](../../README.md#4-prepare-supabase) for the active setup order.

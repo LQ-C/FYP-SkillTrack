@@ -1,0 +1,486 @@
+[
+  {
+    "name": "reported setup versus UI UX",
+    "task": {
+      "title": "Configure Flutter Project and Supabase Client",
+      "description": "Initialize the Flutter project structure and connect the Supabase client SDK."
+    },
+    "resource": {
+      "title": "UI/UX Design Beginner Course",
+      "summary": "Video learning resource: UI/UX Design Beginner Course.",
+      "keywords": [
+        "figma",
+        "user flow",
+        "wireframing",
+        "balsamiq",
+        "envision freehand",
+        "figjam",
+        "sidebar",
+        "grid",
+        "design system",
+        "colors",
+        "fonts",
+        "google fonts",
+        "space grotesque",
+        "ubuntu",
+        "icons",
+        "buttons",
+        "inputs",
+        "cards",
+        "adobe illustrator",
+        "spline"
+      ],
+      "topic_tags": [
+        "frontend development",
+        "mobile development",
+        "object oriented programming",
+        "software design",
+        "user interface design",
+        "web development"
+      ]
+    },
+    "expected": false,
+    "similarity": 0.9
+  },
+  {
+    "name": "setup synonym",
+    "task": {
+      "title": "Configure Flutter Project and Supabase Client",
+      "description": ""
+    },
+    "resource": {
+      "title": "Bootstrap a Flutter application",
+      "summary": "Install and initialise the Supabase SDK",
+      "keywords": [
+        "flutter",
+        "supabase",
+        "initialisation"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "setup not state",
+    "task": {
+      "title": "Configure Flutter Project and Supabase Client",
+      "description": ""
+    },
+    "resource": {
+      "title": "Flutter State Management",
+      "summary": "Manage widget state",
+      "keywords": [
+        "flutter",
+        "state management",
+        "provider",
+        "pubspec yaml",
+        "dependencies"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "incidental prerequisite does not override objective",
+    "task": {
+      "title": "Configure Flutter Project",
+      "description": ""
+    },
+    "resource": {
+      "title": "Flutter State Management",
+      "summary": "Install provider and manage shared state",
+      "keywords": [
+        "flutter",
+        "setup",
+        "provider"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "state not setup",
+    "task": {
+      "title": "Implement Flutter state management",
+      "description": ""
+    },
+    "resource": {
+      "title": "Flutter Project Setup",
+      "summary": "Install Flutter and initialise the project",
+      "keywords": [
+        "flutter",
+        "installation"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "state synonym",
+    "task": {
+      "title": "Implement Flutter state management",
+      "description": ""
+    },
+    "resource": {
+      "title": "Riverpod for Flutter",
+      "summary": "Manage shared widget state",
+      "keywords": [
+        "flutter",
+        "riverpod"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "login specific",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase authentication",
+      "summary": "Sign in users using signInWithPassword",
+      "keywords": [
+        "supabase",
+        "authentication"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "login supported introduction",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase introduction",
+      "summary": "An overview of the platform",
+      "keywords": [
+        "supabase",
+        "authentication",
+        "database"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "login empty introduction",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase introduction",
+      "summary": "An overview of the platform",
+      "keywords": [
+        "supabase"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "login not schema",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase database setup",
+      "summary": "Create tables and foreign keys",
+      "keywords": [
+        "supabase",
+        "database",
+        "schema"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "login not RLS incidental auth",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase Row Level Security",
+      "summary": "Policies and access control",
+      "keywords": [
+        "supabase",
+        "authentication",
+        "rls"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "login synonym",
+    "task": {
+      "title": "Add Supabase sign in",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase authentication",
+      "summary": "Use OAuth and login forms",
+      "keywords": [
+        "supabase",
+        "authentication"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "setup not db schema",
+    "task": {
+      "title": "Initialize Flutter Supabase client",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase schema design",
+      "summary": "Create tables and relationships",
+      "keywords": [
+        "supabase",
+        "schema"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "native not web",
+    "task": {
+      "title": "React Native navigation",
+      "description": ""
+    },
+    "resource": {
+      "title": "React web routing",
+      "summary": "React router with JavaScript",
+      "keywords": [
+        "react",
+        "javascript",
+        "react router"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "native shared language still not web",
+    "task": {
+      "title": "React Native JavaScript navigation",
+      "description": ""
+    },
+    "resource": {
+      "title": "React web routing",
+      "summary": "React router with JavaScript",
+      "keywords": [
+        "react",
+        "javascript",
+        "react router"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "native positive",
+    "task": {
+      "title": "React Native navigation",
+      "description": ""
+    },
+    "resource": {
+      "title": "ReactNative navigation",
+      "summary": "Configure a navigation stack",
+      "keywords": [
+        "reactnative",
+        "navigation"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "React alias positive",
+    "task": {
+      "title": "React.js routing",
+      "description": ""
+    },
+    "resource": {
+      "title": "ReactJS navigation",
+      "summary": "Route between views",
+      "keywords": [
+        "reactjs",
+        "routing"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "generic broad only",
+    "task": {
+      "title": "Build a mobile app",
+      "description": ""
+    },
+    "resource": {
+      "title": "Mobile programming",
+      "summary": "Web and mobile development",
+      "keywords": [
+        "programming",
+        "mobile development"
+      ],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "expected": false,
+    "similarity": 0.99
+  },
+  {
+    "name": "framework only",
+    "task": {
+      "title": "Flutter project",
+      "description": ""
+    },
+    "resource": {
+      "title": "Flutter course",
+      "summary": "Mobile development",
+      "keywords": [
+        "flutter"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.99
+  },
+  {
+    "name": "generic focused fallback",
+    "task": {
+      "title": "Compress uploaded images",
+      "description": ""
+    },
+    "resource": {
+      "title": "Image compression",
+      "summary": "Compress images before upload",
+      "keywords": [
+        "compress",
+        "images"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "sparse keywords",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "",
+      "summary": "",
+      "keywords": [
+        "supabase",
+        "authentication"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  },
+  {
+    "name": "sparse tags not evidence",
+    "task": {
+      "title": "Implement Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "",
+      "summary": "",
+      "keywords": [],
+      "topic_tags": [
+        "authentication",
+        "supabase"
+      ]
+    },
+    "expected": false,
+    "similarity": 0.99
+  },
+  {
+    "name": "technical evidence missing",
+    "task": {
+      "title": "Configure Flutter Project",
+      "description": ""
+    },
+    "resource": {
+      "title": "Configure databases",
+      "summary": "Install PostgreSQL",
+      "keywords": [
+        "postgresql",
+        "setup"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.95
+  },
+  {
+    "name": "low semantic evidence still rejected",
+    "task": {
+      "title": "Supabase login",
+      "description": ""
+    },
+    "resource": {
+      "title": "Supabase authentication",
+      "summary": "Sign in users",
+      "keywords": [
+        "supabase"
+      ],
+      "topic_tags": []
+    },
+    "expected": false,
+    "similarity": 0.6
+  },
+  {
+    "name": "specific no known technology",
+    "task": {
+      "title": "Validate email address",
+      "description": ""
+    },
+    "resource": {
+      "title": "Email validation",
+      "summary": "Validate email inputs",
+      "keywords": [
+        "email",
+        "validation"
+      ],
+      "topic_tags": []
+    },
+    "expected": true,
+    "similarity": 0.8
+  }
+]

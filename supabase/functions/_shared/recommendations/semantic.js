@@ -1,4 +1,5 @@
-// Adapted from Recommendation_model: same gte-small pooling, text rules and hybrid ranking.
+import { focusedScore, focusedSignals } from "./relevance.js";
+// Original gte-small pooling/text contract; focused hybrid ranking is mirrored in migration 022.
 import {
   extractKeywords,
   extractTopicTags,
@@ -157,6 +158,7 @@ export function querySignals(task) {
     keywords: extractKeywords(text),
     topic_tags: extractTopicTags(text),
     ...signals(text),
+    focus: focusedSignals(text),
   };
 }
 export function jaccard(a, b) {
@@ -179,9 +181,12 @@ export function scoreCandidate(
   config = DEFAULT_CONFIG,
 ) {
   validateConfig(config);
-  const lexical =
-    config.keywordWeight * jaccard(query.keywords, resource.keywords) +
-    (1 - config.keywordWeight) * jaccard(query.topic_tags, resource.topic_tags);
+  const lexical = focusedScore(
+    query.focus ?? focusedSignals((query.keywords ?? []).join(" ")),
+    resource,
+    config.keywordWeight,
+  );
+  if (lexical === null) return null;
   const overlap = (a, b) => a.some((x) => b.includes(x));
   if (
     query.domains.length && resource.domains.length &&
@@ -190,10 +195,6 @@ export function scoreCandidate(
   if (
     query.frameworks.length && resource.frameworks.length &&
     !overlap(query.frameworks, resource.frameworks)
-  ) return null;
-  // Metadata absent/generic task: require lexical evidence in addition to meaning.
-  if (
-    (!query.frameworks.length || !resource.frameworks.length) && lexical <= 0
   ) return null;
   const score = config.semanticWeight * similarity +
     (1 - config.semanticWeight) * lexical;

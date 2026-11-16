@@ -1,4 +1,7 @@
-# Cloud semantic recommendations 
+# Cloud semantic recommendations
+
+Current focused ranking and rollout: [Migration 022 relevance guide](RELEVANCE.md).
+Its ranking rules supersede the original prototype-scoring description below.
 
 ## Scope and actual contracts
 

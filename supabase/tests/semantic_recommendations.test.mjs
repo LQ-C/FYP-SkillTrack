@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
+import {querySignals,signals,scoreCandidate,jaccard} from '../functions/_shared/recommendations/semantic.js';
+import {focusedSignals,focusedScore,RELEVANCE_RULES} from '../functions/_shared/recommendations/relevance.js';
+import relevanceCases from './fixtures/recommendation_relevance_cases.json' with {type:'json'};
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const {vector}=await import(process.env.PGVECTOR_MODULE || '@electric-sql/pglite-pgvector');
-const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis','009_semantic_resource_recommendations','010_manual_task_recommendations'];
+const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis','009_semantic_resource_recommendations','010_manual_task_recommendations','022_focused_recommendation_relevance'];
 const migrations=await Promise.all(names.map(name=>readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8')));
 const owner='10000000-0000-0000-0000-000000000001', stranger='10000000-0000-0000-0000-000000000002';
 const task='20000000-0000-0000-0000-000000000001', project='30000000-0000-0000-0000-000000000001', board='40000000-0000-0000-0000-000000000001';
@@ -337,4 +340,112 @@ test('saved reads enforce current visibility and ownership, and backend writes a
  await assert.rejects(begin(),/permission denied/);await db.exec('reset role');
  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[stranger]);await db.exec('set role authenticated');
  await assert.rejects(db.query('select task_recommendations($1)',[task]),/access denied/);
+});
+
+
+test('focused evidence: SQL rules and normalization exactly mirror shared helpers',async t=>{
+ const db=await setup(t);
+ assert.deepEqual((await db.query('select recommendation_focus_rules() rules')).rows[0].rules,RELEVANCE_RULES);
+ for(const text of [...relevanceCases.flatMap(c=>[c.task.title,c.task.description,c.resource.title,c.resource.summary,c.resource.keywords.join(' ')]),
+  'React.js React Native JS TS Node.js postgres', 'Ｆｌｕｔｔｅｒ initialize', 'x '.repeat(4000)]) {
+  assert.deepEqual((await db.query('select recommendation_focus($1) signal',[text])).rows[0].signal,focusedSignals(text),text.slice(0,80));
+ }
+});
+
+test('25 calibrated positive/negative cases agree in shared scoring and real vector RPC',async t=>{
+ const db=await setup(t);
+ for(const c of relevanceCases){
+  await db.exec('delete from resource_index; delete from learning_resources');
+  await db.query('update kanban_tasks set title=$1,description=$2',[c.task.title,c.task.description]);
+  await db.query(`insert into learning_resources(id,author_id,title,summary,category,body,tags,kind,external_url,status,moderation_hidden)
+   values($1,$2,$3,$4,'Programming','Fixture source text','{}','Article','','published',false)`,[relevant,owner,c.resource.title,c.resource.summary]);
+  await analyse(db,relevant,c.resource.keywords);
+  const job=await claim(db);
+  const resource={...c.resource,...signals([c.resource.title,c.resource.summary,...c.resource.keywords,...c.resource.topic_tags].join(' '))};
+  await db.query('select complete_resource_embedding($1,$2,$3,$4,$5,$6,$7,$8)',
+   [relevant,job.claim_token,job.source.source_version,vec(c.similarity),resource.keywords,resource.topic_tags,resource.domains,resource.frameworks]);
+  const q=querySignals(c.task);
+  const context=(await db.query("select * from recommendation_load_owned_task($1,$2,'manual')",[task,owner])).rows[0];
+  const matches=(await db.query("select * from match_resource_embeddings($1,$2,'manual',$3,$4,$5,'gte-small','skilltrack-v1-chunk400-mean-l2',$6::text[],$7::text[],$8::text[],$9::text[])",
+   [task,owner,context.source_version,[relevant],vec(),q.keywords,q.topic_tags,q.frameworks,q.domains])).rows;
+  const js=scoreCandidate(q,resource,c.similarity);
+  assert.equal(js!==null,c.expected,c.name+' shared');
+  assert.equal(matches.length,c.expected?1:0,c.name+' SQL');
+  if(js) {
+   assert.ok(Math.abs(matches[0].score-js.score)<1e-6,c.name+' score');
+   assert.ok(Math.abs(matches[0].lexical_score-js.lexical_score)<1e-6,c.name+' lexical');
+  }
+  for(const weight of [0,.3,.7,1]) {
+   const sql=(await db.query('select recommendation_focus_score($1,$2,$3,$4,$5) score',
+    [JSON.stringify(q.focus),resource.title,resource.summary,resource.keywords,weight])).rows[0].score;
+   assert.equal(sql,focusedScore(q.focus,resource,weight),c.name+' weights');
+  }
+ }
+});
+
+test('reported broad topic gate reproduces old false positive; objective coverage favors useful specific lessons',()=>{
+ const c=relevanceCases[0],q=querySignals(c.task);
+ const oldLex=.7*jaccard(q.keywords,c.resource.keywords)+.3*jaccard(q.topic_tags,c.resource.topic_tags);
+ assert.ok(Math.abs(oldLex-.3/7)<1e-12);
+ assert.ok(.75*.66+.25*oldLex>=.5);
+ assert.equal(focusedScore(q.focus,c.resource,.7),null);
+ const login=querySignals({title:'Implement Supabase login',description:''});
+ const score=(index)=>scoreCandidate(login,{...relevanceCases[index].resource,...signals('supabase')},.8).score;
+ assert.ok(score(6)>score(7));
+});
+
+test('ranking upgrade retains saved set and bookmarks until explicit refresh, even when new match is empty',async t=>{
+ const {db,begin,complete,read}=await persistentSetup(t);
+ await complete((await begin()).token);
+ const original=await read();
+ await db.query("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+ await db.exec(`insert into task_resource_bookmarks(task_id,resource_id) values('${task}','${relevant}')`);
+ await db.exec("update kanban_tasks set title='Configure Supabase client',description='Initialize SDK'");
+ assert.equal((await read()).generation_id,original.generation_id);
+ assert.equal((await read()).recommendations.length,1);
+ assert.equal((await begin('automatic')).cached,true);
+ const refresh=await begin('manual');
+ const context=(await db.query("select * from recommendation_load_owned_task($1,$2,'manual')",[task,owner])).rows[0];
+ const q=querySignals(context);
+ const matches=(await db.query("select * from match_resource_embeddings($1,$2,'manual',$3,$4,$5,'gte-small','skilltrack-v1-chunk400-mean-l2',$6::text[],$7::text[],$8::text[],$9::text[])",
+  [task,owner,context.source_version,[relevant],vec(),q.keywords,q.topic_tags,q.frameworks,q.domains])).rows;
+ assert.deepEqual(matches,[]);
+ await complete(refresh.token,matches);
+ assert.deepEqual((await read()).recommendations,[]);
+ assert.equal((await db.query('select count(*)::int n from task_resource_bookmarks')).rows[0].n,1);
+});
+
+
+test('focused gate stays selective across similarity values without raising global thresholds',()=>{
+ for(const c of relevanceCases.filter(c=>c.name!=='low semantic evidence still rejected')) {
+  const q=querySignals(c.task);
+  const resource={...c.resource,...signals([c.resource.title,c.resource.summary,...c.resource.keywords,...c.resource.topic_tags].join(' '))};
+  for(const similarity of [.65,.66,.7,.8,.9,.99]) {
+   assert.equal(scoreCandidate(q,resource,similarity)!==null,c.expected,`${c.name} at ${similarity}`);
+  }
+ }
+});
+
+test('recipient entitlements filter higher-scoring resources before the limit and revocation removes access',async t=>{
+ const {db}=await notificationSetup(t);
+ const ids=[relevant];
+ for(let i=2;i<=5;i++) {
+  const id=`50000000-0000-0000-0000-${String(i).padStart(12,'0')}`; ids.push(id);
+  await source(db,id); await save(db,await claim(db));
+ }
+ await db.exec(`create table fixture_entitlements(user_id uuid,resource_id uuid);
+ grant select on fixture_entitlements to authenticated;
+ create policy fixture_paid_read on learning_resources for select to authenticated using(
+  status='published' and not moderation_hidden and exists(select 1 from fixture_entitlements e
+   where e.user_id=auth.uid() and e.resource_id=learning_resources.id));
+ insert into fixture_entitlements values('${owner}','${relevant}');`);
+ await db.query('update resource_embeddings set embedding=$1 where resource_id=$2',[vec(.8),relevant]);
+ const visible=async()=>(await db.query('select id from recommendation_resources_for_recipient($1)',[owner])).rows.map(r=>r.id);
+ assert.deepEqual(await visible(),[relevant]);
+ assert.deepEqual((await match(db,await visible())).map(r=>r.resource_id),[relevant]);
+ await db.exec('delete from fixture_entitlements');
+ assert.deepEqual(await match(db,await visible()),[]);
+ await db.exec('set role authenticated');
+ await assert.rejects(db.query('select recommendation_focus_rules()'),/permission denied/);
+ await db.exec('reset role');
 });

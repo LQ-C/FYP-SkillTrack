@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { AnalysisError, createAnalyzer, validateLabels } from "./generator.ts";
+import {
+  AnalysisError,
+  buildPrompt,
+  createAnalyzer,
+  validateLabels,
+} from "./generator.ts";
 import { GeminiTagProvider } from "./gemini.ts";
 import { loadResourceSource, videoLocation } from "./store.ts";
 import {
@@ -301,4 +306,18 @@ Deno.test("split video bucket resolution preserves legacy locations and rejects 
     resource.external_url=`https://foreign.invalid/storage/v1/object/authenticated/${bucket}/owner/file.mp4`;
     await assert.rejects(load,code("video_storage_reference_unsupported"));
   }
+});
+
+Deno.test("analysis asks for source-supported objectives without assuming a mobile/web implementation", () => {
+  const prompt = buildPrompt("Design course", "Wireframing and colours");
+  assert.ok(prompt.includes("objectives it actually teaches"));
+  assert.ok(
+    prompt.includes(
+      "Distinguish objectives taught from incidental prerequisites",
+    ),
+  );
+  assert.ok(
+    prompt.includes("A design audience does not imply implementation skills"),
+  );
+  assert.ok(!prompt.includes("for beginner mobile and web development"));
 });
