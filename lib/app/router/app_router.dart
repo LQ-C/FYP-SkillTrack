@@ -1,3 +1,6 @@
+import '../../features/tutor_management/views/mentor_detail_screen.dart';
+import '../../features/tutor_management/models/tutor_models.dart';
+import '../../features/tutor_management/repositories/tutor_repository.dart';
 import '../../features/educational_content/repositories/content_repository.dart';
 import '../../features/notifications/widgets/push_permission_onboarding.dart';
 import 'package:flutter/material.dart';
@@ -194,6 +197,10 @@ class AppRouter {
                 repository: marketplace!.tutors,
                 content: marketplace!.content,
               );
+      case '/marketplace/mentor-materials':
+        page = marketplace == null || arguments is! String
+            ? const _RouteUnavailable()
+            : _MentorMaterialsRoute(dependencies: marketplace!, id: arguments);
       case '/marketplace/profile':
         page = marketplace == null
             ? const _RouteUnavailable()
@@ -326,6 +333,9 @@ class AppRouter {
       _opening.remove(key);
     }
   }
+
+  static Future<void> mentorMaterials(BuildContext context, String mentorId) =>
+      _pushOnce(context, '/marketplace/mentor-materials', arguments: mentorId);
 
   static Future<void> resourceDetails(BuildContext context, String id) =>
       Navigator.of(
@@ -804,6 +814,85 @@ class _ResourceRouteState extends State<_ResourceRoute> {
         bookmarked: (snapshot.data![1] as Set<String>).contains(widget.id),
         canPublish:
             (snapshot.data![0] as ({bool mentor, bool publisher})).publisher,
+      );
+    },
+  );
+}
+
+// Resolve through the existing public directory rules, then reuse the exact
+// Learning Materials screen. Opening this route never prepares a payment.
+class _MentorMaterialsRoute extends StatefulWidget {
+  const _MentorMaterialsRoute({required this.dependencies, required this.id});
+  final MarketplaceDependencies dependencies;
+  final String id;
+  @override
+  State<_MentorMaterialsRoute> createState() => _MentorMaterialsRouteState();
+}
+
+class _MentorMaterialsRouteState extends State<_MentorMaterialsRoute> {
+  String? owner;
+  late Future<Mentor?> ready;
+  StreamSubscription<String?>? subscription;
+  bool invalid = false;
+  @override
+  void initState() {
+    super.initState();
+    try {
+      owner = widget.dependencies.tutors.userId;
+      ready = widget.dependencies.tutors.findMentor(widget.id);
+    } catch (_) {
+      invalid = true;
+      ready = Future.value();
+    }
+    final repository = widget.dependencies.tutors;
+    if (repository is TutorSessionSource) {
+      subscription = (repository as TutorSessionSource).userChanges.listen((
+        id,
+      ) {
+        if (id != owner && mounted) setState(() => invalid = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    subscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Mentor?>(
+    future: ready,
+    builder: (context, snapshot) {
+      if (invalid) return const _RouteUnavailable();
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (snapshot.hasError || snapshot.data == null) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Mentor')),
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('This mentor is unavailable. Please try again.'),
+                TextButton(
+                  onPressed: () => setState(
+                    () => ready = widget.dependencies.tutors.findMentor(
+                      widget.id,
+                    ),
+                  ),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return MentorDetailScreen(
+        repository: widget.dependencies.tutors,
+        content: widget.dependencies.content,
+        mentor: snapshot.data!,
       );
     },
   );

@@ -1,3 +1,5 @@
+import '../../educational_content/views/pdf_reader_screen.dart';
+import 'attachment_image_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -34,19 +36,34 @@ class _AttachmentSectionState extends State<AttachmentSection> {
     setState(() => _isPickingAttachment = true);
     try {
       try {
-        final file = await FilePicker.pickFile();
+        final file = await FilePicker.pickFile(
+          type: FileType.custom,
+          allowedExtensions: const ['pdf', 'png', 'jpg', 'jpeg'],
+        );
         if (file == null) return;
         final bytes = await readTaskAttachment(
           file.readAsByteStream(),
           declaredSize: await file.length() ?? 0,
         );
         if (!context.mounted) return;
-        await viewModel.uploadAttachment(
+        final uploaded = await viewModel.uploadAttachment(
           task.id,
           file.name,
           bytes,
-          'application/octet-stream',
+          null,
         );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                uploaded
+                    ? 'Attachment uploaded.'
+                    : viewModel.errorMessage ??
+                          'Unable to upload attachment. Please retry.',
+              ),
+            ),
+          );
+        }
       } catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -71,6 +88,26 @@ class _AttachmentSectionState extends State<AttachmentSection> {
     setState(() => _openingAttachmentId = attachment.id);
     try {
       try {
+        final extension = attachment.fileName.split('.').last.toLowerCase();
+        if (extension == 'pdf' || ['png', 'jpg', 'jpeg'].contains(extension)) {
+          await Navigator.of(context).push<void>(
+            AppRouter.featureRoute<void>(
+              builder: (_) => extension == 'pdf'
+                  ? PdfReaderScreen.document(
+                      title: attachment.fileName,
+                      loadBytes: () => viewModel.downloadAttachment(attachment),
+                      currentUserId: () => viewModel.attachmentUserId,
+                      userChanges: viewModel.attachmentUserChanges,
+                    )
+                  : AttachmentImageScreen(
+                      attachment: attachment,
+                      board: viewModel,
+                    ),
+            ),
+          );
+          return;
+        }
+        // Retain external opening for older attachment formats.
         final url = await viewModel.getAttachmentUrl(attachment);
         if (!context.mounted) return;
         if (!await launchUrl(
@@ -139,7 +176,7 @@ class _AttachmentSectionState extends State<AttachmentSection> {
             ),
             title: Text(attachment.fileName),
             subtitle: Text(
-              '${attachment.mimeType ?? 'File'} Ãƒâ€šÃ‚Â· ${attachment.fileSizeBytes ?? 0} bytes',
+              '${attachment.mimeType ?? 'File'} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${attachment.fileSizeBytes ?? 0} bytes',
             ),
             onTap: _openingAttachmentId != null
                 ? null
@@ -158,8 +195,16 @@ class _AttachmentSectionState extends State<AttachmentSection> {
           onPressed: viewModel.isSaving || _isPickingAttachment
               ? null
               : () => _upload(context),
-          icon: const Icon(Icons.upload_file),
-          label: const Text('Upload attachment'),
+          icon: _isPickingAttachment
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.upload_file),
+          label: Text(
+            _isPickingAttachment ? 'Adding attachment…' : 'Upload attachment',
+          ),
         ),
       ],
     ),

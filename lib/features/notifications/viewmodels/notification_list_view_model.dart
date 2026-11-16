@@ -334,12 +334,9 @@ class NotificationListViewModel extends ChangeNotifier {
         projectId: projectId,
         boardId: boardId ?? '',
         projectName: project.name,
-        resourceId:
-            item.type == NotificationType.learningResourceRecommendation &&
-                item.actionData['resource_id'] is String &&
-                (item.actionData['resource_id'] as String).trim().isNotEmpty
-            ? item.actionData['resource_id'] as String
-            : null,
+        // Recommendations can be locked. Open the owned task's live metadata
+        // section rather than trusting an old notification as resource access.
+        resourceId: null,
         showLearningResources:
             item.type == NotificationType.learningResourceRecommendation,
         taskId: item.contextType == NotificationContextType.project

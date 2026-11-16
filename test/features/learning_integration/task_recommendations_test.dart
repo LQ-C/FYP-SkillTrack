@@ -37,9 +37,13 @@ class FakeRecommendations implements RecommendationRepository {
     items: [],
   );
   int reads = 0;
+  bool failRead = false;
+  Completer<SavedTaskRecommendations>? pendingRead;
   @override
   Future<SavedTaskRecommendations> loadRecommendations(String taskId) async {
     reads++;
+    if (failRead) throw StateError('offline');
+    if (pendingRead != null) return pendingRead!.future;
     return saved;
   }
 

@@ -4,17 +4,32 @@ class ResourceRecommendation {
     required this.title,
     required this.summary,
     required this.type,
+    this.mentorId,
+    this.mentorName,
+    this.hasAccess = true,
   });
   final String resourceId;
   final String title;
   final String summary;
   final String type;
+  final String? mentorId, mentorName;
+  final bool hasAccess;
 
-  factory ResourceRecommendation.fromMap(Map<String, dynamic> map) {
+  factory ResourceRecommendation.fromMap(
+    Map<String, dynamic> map, {
+    bool requireAccess = false,
+  }) {
     final id = map['resource_id'];
     final title = map['title'];
     final summary = map['summary'];
     final type = map['type'];
+    if (requireAccess &&
+        (map['has_access'] is! bool ||
+            map['mentor_id'] is! String ||
+            map['mentor_name'] is! String ||
+            (map['mentor_id'] as String).isEmpty)) {
+      throw const FormatException('Invalid recommendation access');
+    }
     if (id is! String ||
         id.isEmpty ||
         title is! String ||
@@ -28,6 +43,11 @@ class ResourceRecommendation {
       title: title,
       summary: summary,
       type: type,
+      mentorId: map['mentor_id'] as String?,
+      mentorName: map['mentor_name'] as String?,
+      hasAccess: map['has_access'] is bool
+          ? map['has_access'] as bool
+          : !requireAccess,
     );
   }
 }
@@ -52,6 +72,7 @@ class SavedTaskRecommendations {
         (map['recommendations'] as List).map(
           (row) => ResourceRecommendation.fromMap(
             Map<String, dynamic>.from(row as Map),
+            requireAccess: true,
           ),
         ),
       ),

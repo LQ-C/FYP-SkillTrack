@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import '../services/attachment_reader.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -17,7 +19,10 @@ import '../../ai_task_generation/models/generated_task_draft.dart';
 import '../../ai_task_generation/models/task_generation_request.dart';
 
 class SupabaseKanbanRepository
-    implements KanbanRepository, TaskListReplacementRepository {
+    implements
+        KanbanRepository,
+        TaskListReplacementRepository,
+        TaskAttachmentPreviewRepository {
   SupabaseKanbanRepository(this._client);
   final SupabaseClient _client;
   static const _bucket = 'task-attachments';
@@ -606,6 +611,7 @@ class SupabaseKanbanRepository
     if (userId == null) {
       throw const AppException('Sign in to upload attachments.');
     }
+    final validatedMime = taskAttachmentMimeType(fileName, bytes);
     final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final path =
         '$userId/$taskId/${DateTime.now().microsecondsSinceEpoch}_$safeName';
@@ -615,12 +621,19 @@ class SupabaseKanbanRepository
           .uploadBinary(
             path,
             bytes,
-            fileOptions: FileOptions(contentType: mimeType, upsert: false),
+            fileOptions: FileOptions(contentType: validatedMime, upsert: false),
           );
-    } on StorageException {
-      throw const AppException(
-        'Attachment storage is unavailable. Check the task-attachments bucket.',
-      );
+    } on StorageException catch (error) {
+      final message = switch (error.statusCode?.toString()) {
+        '413' => 'The attachment exceeds the 10 MB limit.',
+        '401' || '403' =>
+          'Attachment upload was denied. Check your sign-in and task access.',
+        '404' =>
+          'Attachment storage is unavailable. Contact the administrator.',
+        _ =>
+          'Could not upload this PDF or image. Check your connection and retry.',
+      };
+      throw AppException(message);
     }
     try {
       final row = await _client
@@ -630,7 +643,7 @@ class SupabaseKanbanRepository
               'p_task_id': taskId,
               'p_file_name': fileName,
               'p_storage_path': path,
-              'p_mime_type': mimeType ?? 'application/octet-stream',
+              'p_mime_type': validatedMime,
               'p_file_size': bytes.length,
             },
           )
@@ -689,6 +702,68 @@ class SupabaseKanbanRepository
       if (kDebugMode) debugPrint('Task attachment cleanup will be retried.');
     } finally {
       _cleaningUsers.remove(user);
+    }
+  }
+
+  @override
+  Stream<String?> get attachmentUserChanges =>
+      _client.auth.onAuthStateChange.map((e) => e.session?.user.id).distinct();
+
+  @override
+  Future<Uint8List> downloadAttachment(TaskAttachment attachment) async {
+    final owner = currentUserId;
+    if (owner == null) throw const AppException('Sign in to view attachments.');
+    final transport = http.Client();
+    var validSession = true;
+    final session = attachmentUserChanges.listen((id) {
+      if (id != owner) {
+        validSession = false;
+        transport.close();
+      }
+    });
+    bool valid() => validSession && currentUserId == owner;
+    try {
+      final bytes = await (() async {
+        // RLS checks the attachment row before Storage signs the private object.
+        final row = await _client
+            .from('task_attachments')
+            .select()
+            .eq('id', attachment.id)
+            .eq('task_id', attachment.taskId)
+            .single();
+        final saved = TaskAttachment.fromMap(row);
+        if (!valid() ||
+            saved.storagePath != attachment.storagePath ||
+            !saved.storagePath.startsWith('$owner/${attachment.taskId}/')) {
+          throw const AppException('This attachment is no longer available.');
+        }
+        final url = await getAttachmentUrl(saved);
+        if (!valid()) throw const AppException('Your account changed.');
+        final uri = Uri.parse(url);
+        if (uri.scheme != 'https' ||
+            uri.origin != Uri.parse(_client.rest.url).origin) {
+          throw const AppException('Unsupported attachment location.');
+        }
+        final response = await transport.send(
+          http.Request('GET', uri)..followRedirects = false,
+        );
+        if (response.statusCode != 200) {
+          throw const AppException(
+            'Unable to download attachment. Retry to refresh access.',
+          );
+        }
+        final data = await readTaskAttachment(
+          response.stream,
+          declaredSize: response.contentLength ?? 0,
+        );
+        if (!valid()) throw const AppException('Your account changed.');
+        taskAttachmentMimeType(saved.fileName, data);
+        return data;
+      })().timeout(const Duration(seconds: 40));
+      return bytes;
+    } finally {
+      transport.close();
+      await session.cancel();
     }
   }
 

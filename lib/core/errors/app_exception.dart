@@ -14,6 +14,8 @@ class AppErrorMessages {
       'Unable to load saved resources. Please retry.';
   static const saveBookmarkFailed = 'Unable to update bookmark. Please retry.';
 
+  static const recommendationUnavailable =
+      'This resource is no longer available. Refresh recommendations.';
   static const loadRecommendationsFailed =
       'Unable to load learning resources. Please try again.';
   static const deadlineDatePassed = 'Choose today or a future date.';

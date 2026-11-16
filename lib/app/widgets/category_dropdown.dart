@@ -11,6 +11,7 @@ DropdownButtonFormField<String> categoryDropdown({
   required ValueChanged<String?>? onChanged,
   FormFieldValidator<String>? validator,
   bool includeAll = false,
+  String? helperText,
 }) {
   final theme = Theme.of(context);
   final scheme = theme.colorScheme;
@@ -18,7 +19,7 @@ DropdownButtonFormField<String> categoryDropdown({
   String text(String v) => v.isEmpty && includeAll ? 'All' : v;
   return DropdownButtonFormField<String>(
     key: key,
-    initialValue: value,
+    initialValue: values.contains(value) ? value : null,
     isExpanded: true,
     itemHeight: null,
     menuMaxHeight: math.min(
@@ -40,6 +41,11 @@ DropdownButtonFormField<String> categoryDropdown({
     ),
     decoration: InputDecoration(
       labelText: label,
+      helperText:
+          helperText ??
+          (value != null && !values.contains(value)
+              ? 'Previous category: $value. Select a supported category.'
+              : null),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

@@ -108,3 +108,9 @@ abstract interface class TaskListReplacementRepository {
     required String expectedVersion,
   });
 }
+
+/// Private task file access for in-app previews.
+abstract interface class TaskAttachmentPreviewRepository {
+  Stream<String?> get attachmentUserChanges;
+  Future<Uint8List> downloadAttachment(TaskAttachment attachment);
+}

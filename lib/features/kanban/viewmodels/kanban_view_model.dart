@@ -1,3 +1,4 @@
+import '../services/attachment_reader.dart';
 import '../../../core/utils/debug_timing.dart';
 import 'dart:collection';
 import 'dart:convert';
@@ -8,7 +9,6 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../core/utils/operation_id.dart';
 import '../../../core/utils/retryable_write.dart';
 import '../../../core/errors/app_exception.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../projects/models/project_milestone.dart';
 import '../../projects/repositories/project_repository.dart';
 import '../models/kanban_filter.dart';
@@ -1075,15 +1075,27 @@ class KanbanViewModel extends ChangeNotifier {
     Uint8List bytes,
     String? mimeType,
   ) => _save(() async {
-    if (bytes.isEmpty || bytes.length > AppLimits.maxAttachmentBytes) {
-      throw const AppException(AppErrorMessages.attachmentTooLarge);
-    }
-    await _repository.uploadAttachment(taskId, fileName, bytes, mimeType);
+    final validatedMime = taskAttachmentMimeType(fileName, bytes);
+    await _repository.uploadAttachment(taskId, fileName, bytes, validatedMime);
   }, 'Attachment uploaded');
   Future<bool> deleteAttachment(TaskAttachment attachment) => _save(
     () => _repository.deleteAttachment(attachment),
     'Attachment deleted',
   );
+  String? get attachmentUserId => _repository.currentUserId;
+  Stream<String?> get attachmentUserChanges =>
+      _repository is TaskAttachmentPreviewRepository
+      ? (_repository as TaskAttachmentPreviewRepository).attachmentUserChanges
+      : const Stream.empty();
+  Future<Uint8List> downloadAttachment(TaskAttachment attachment) {
+    if (_repository is! TaskAttachmentPreviewRepository) {
+      throw const AppException('Attachment preview is unavailable.');
+    }
+    return (_repository as TaskAttachmentPreviewRepository).downloadAttachment(
+      attachment,
+    );
+  }
+
   Future<String> getAttachmentUrl(TaskAttachment attachment) =>
       _repository.getAttachmentUrl(attachment);
   Future<List<TaskActivity>> getTaskActivity(String taskId) =>

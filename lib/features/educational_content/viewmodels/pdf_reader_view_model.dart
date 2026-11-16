@@ -9,12 +9,18 @@ class PdfReaderViewModel extends ViewModel {
     this.repository,
     this.id, {
     Future<PdfDocument> Function(Uint8List)? openDocument,
+    this.loadBytes,
+    this.currentUserId,
+    Stream<String?>? userChanges,
   }) : _openDocument = openDocument ?? _open {
     _owner = _user;
-    if (repository is ContentSessionSource) {
-      _session = (repository as ContentSessionSource).userChanges.listen((
-        user,
-      ) {
+    final changes =
+        userChanges ??
+        (repository is ContentSessionSource
+            ? (repository as ContentSessionSource).userChanges
+            : null);
+    if (changes != null) {
+      _session = changes.listen((user) {
         if (user == _owner || !isActive) return;
         _version++;
         _pending = null;
@@ -34,7 +40,9 @@ class PdfReaderViewModel extends ViewModel {
   }
 
   final Future<PdfDocument> Function(Uint8List) _openDocument;
-  final ContentRepository repository;
+  final ContentRepository? repository;
+  final Future<Uint8List> Function()? loadBytes;
+  final String? Function()? currentUserId;
   final String id;
   String? _owner;
   StreamSubscription<String?>? _session;
@@ -47,7 +55,7 @@ class PdfReaderViewModel extends ViewModel {
   Future<void>? _pending;
   String? get _user {
     try {
-      return repository.userId;
+      return currentUserId != null ? currentUserId!() : repository?.userId;
     } catch (_) {
       return null;
     }
@@ -78,12 +86,14 @@ class PdfReaderViewModel extends ViewModel {
     });
     var downloading = true;
     try {
-      if (repository is! ResourcePdfRepository) {
+      if (loadBytes == null && repository is! ResourcePdfRepository) {
         throw StateError('PDF unavailable.');
       }
-      final result = await (repository as ResourcePdfRepository)
-          .downloadPdf(id)
-          .timeout(const Duration(seconds: 50));
+      final result =
+          await (loadBytes != null
+                  ? loadBytes!()
+                  : (repository as ResourcePdfRepository).downloadPdf(id))
+              .timeout(const Duration(seconds: 50));
       if (!_valid(version)) return;
       downloading = false;
       var expired = false;

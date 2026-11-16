@@ -222,10 +222,12 @@ class _ResourceEditorState extends State<ResourceEditor> {
                     pickerError = null;
                   }),
                   const SizedBox(height: 16),
-                  dropdown('Skill category', category, [
-                    if (!contentCategories.contains(category)) category,
-                    ...contentCategories,
-                  ], (v) => category = v),
+                  dropdown(
+                    'Skill category',
+                    category,
+                    contentCategories,
+                    (v) => category = v,
+                  ),
                   const SizedBox(height: 16),
                   dropdown(
                     'Difficulty',

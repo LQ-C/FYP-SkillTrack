@@ -13,6 +13,9 @@ export type SavedRecommendations = {
     title: string;
     summary: string;
     type: string;
+    mentor_id?: string;
+    mentor_name?: string;
+    has_access?: boolean;
   }[];
 };
 export interface RecommendationPersistence {

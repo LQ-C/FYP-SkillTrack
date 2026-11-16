@@ -12,7 +12,6 @@ export default {
     try {
       const store = new SupabaseRecommendationStore(
         adminClient(),
-        context.supabase,
       );
       return await createRecommendationHandler({
         userId: context.userClaims?.id ?? null,

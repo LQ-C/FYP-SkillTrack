@@ -94,21 +94,24 @@ class TaskRecommendationsViewModel extends ChangeNotifier {
     _loadFuture = _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool allowGenerate = true}) async {
     final version = ++_version;
     _loading = true;
     _retryLoad = true;
     _error = null;
     notifyListeners();
     try {
-      final saved = await _repository.loadRecommendations(taskId);
+      final saved = await _repository
+          .loadRecommendations(taskId)
+          .timeout(const Duration(seconds: 20));
       if (!_current(version)) return;
       _items = saved.items;
       _generated = saved.generated;
       _retryLoad = false;
       _loading = false;
       final task = _tasks.allTasks.where((t) => t.id == taskId).firstOrNull;
-      if (_eligible &&
+      if (allowGenerate &&
+          _eligible &&
           task != null &&
           task.isStalled &&
           (!saved.generated || task.stalledAt != saved.stalledAt)) {
@@ -127,6 +130,28 @@ class TaskRecommendationsViewModel extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<void>? _accessRefresh;
+  // Reload the saved set and current backend entitlement; never rerank or pay.
+  Future<void> refreshAccess() {
+    if (!_active) return Future.value();
+    return _accessRefresh ??= _load(
+      allowGenerate: false,
+    ).whenComplete(() => _accessRefresh = null);
+  }
+
+  Future<ResourceRecommendation?> prepareOpen(String resourceId) async {
+    await refreshAccess();
+    if (!_active || _error != null) return null;
+    final item = _items
+        .where((item) => item.resourceId == resourceId)
+        .firstOrNull;
+    if (item == null) {
+      _error = AppErrorMessages.recommendationUnavailable;
+      notifyListeners();
+    }
+    return item;
   }
 
   Future<void> getRecommendations() async {

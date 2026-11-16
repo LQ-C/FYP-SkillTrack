@@ -64,6 +64,7 @@ class TaskBookmarksViewModel extends ChangeNotifier {
   Future<void> toggle(ResourceRecommendation resource) async {
     if (!active || !loaded || isLoading || busy(resource.resourceId)) return;
     final save = !contains(resource.resourceId);
+    if (save && !resource.hasAccess) return;
     _pending.add(resource.resourceId);
     _failedWrite = null;
     errorMessage = null;

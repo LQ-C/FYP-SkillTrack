@@ -163,6 +163,9 @@ Deno.test("response is at most three read-only cards with no URL, vector or priv
   const response = await (await f.handler()(request())).json();
   assert.equal(response.recommendations.length, 3);
   assert.deepEqual(Object.keys(response.recommendations[0]).sort(), [
+    "has_access",
+    "mentor_id",
+    "mentor_name",
     "resource_id",
     "summary",
     "title",
@@ -300,18 +303,15 @@ Deno.test("indexer uses saved analysis, and failed inference records retry witho
     "idle",
   );
 });
-Deno.test("resource ID paging uses the authenticated client, preserving RLS and all pages", async () => {
-  const observed: string[] = [];
+Deno.test("metadata discovery pages every candidate and never selects full resources", async () => {
+  const calls: unknown[] = [];
   let page = 0;
   const query = {
-    select: () => query,
-    eq: (key: string, value: unknown) => {
-      observed.push(`${key}:${value}`);
+    order: () => query,
+    range: (from: number, to: number) => {
+      calls.push([from, to]);
       return query;
     },
-    order: () => query,
-    limit: () => query,
-    gt: () => query,
     abortSignal: () =>
       Promise.resolve({
         data: page++ === 0
@@ -320,30 +320,27 @@ Deno.test("resource ID paging uses the authenticated client, preserving RLS and 
         error: null,
       }),
   };
-  const user = {
-    from: (table: string) => {
-      assert.equal(table, "learning_resources");
-      return query;
-    },
-  };
-  const admin = {
-    from: () => {
-      throw new Error("must not bypass RLS");
-    },
-  };
   const store = new SupabaseRecommendationStore(
-    admin as unknown as ConstructorParameters<
+    {
+      rpc: (name: string, args: unknown) => {
+        assert.equal(name, "recommendation_previews_for_recipient");
+        calls.push(args);
+        return query;
+      },
+      from: () => {
+        throw Error("No full-row discovery");
+      },
+    } as unknown as ConstructorParameters<
       typeof SupabaseRecommendationStore
     >[0],
-    user as unknown as ConstructorParameters<
-      typeof SupabaseRecommendationStore
-    >[1],
   );
-  const ids = await store.visibleIds();
+  const ids = await store.visibleIds(id, "owner");
   assert.equal(ids.length, 501);
   assert.equal(ids[500], "last");
-  assert.ok(observed.includes("status:published"));
-  assert.ok(observed.includes("moderation_hidden:false"));
+  assert.deepEqual(calls, [{ p_task_id: id, p_user_id: "owner" }, [0, 499], {
+    p_task_id: id,
+    p_user_id: "owner",
+  }, [500, 999]]);
 });
 
 Deno.test("manual non-stalled requests use only saved text and explicit manual mode", async () => {
@@ -455,7 +452,6 @@ Deno.test("store forwards the mode to both ownership and matching RPCs", async (
     admin as unknown as ConstructorParameters<
       typeof SupabaseRecommendationStore
     >[0],
-    {} as ConstructorParameters<typeof SupabaseRecommendationStore>[1],
   );
   for (const mode of ["manual", "automatic"] as const) {
     await store.loadTask(id, "owner", mode);
@@ -476,4 +472,46 @@ Deno.test("store forwards the mode to both ownership and matching RPCs", async (
   }
   await store.loadTask(id, "owner");
   assert.equal(calls.at(-1)?.args.p_mode, "automatic");
+});
+
+Deno.test("locked cached metadata is allowlisted and does not invoke AI or checkout", async () => {
+  const response = await createRecommendationHandler({
+    userId: "owner",
+    store: fixture().store,
+    getEmbedder: () => {
+      throw Error("No cached generation");
+    },
+    persistence: {
+      begin: async () => ({
+        cached: true,
+        result: {
+          generated: true,
+          status: "ok",
+          recommendations: [{
+            resource_id: "resource",
+            title: "Supabase setup",
+            summary: "Safe preview",
+            type: "Video",
+            mentor_id: "mentor",
+            mentor_name: "Mentor",
+            has_access: false,
+            body: "SECRET",
+            attachment_path: "PRIVATE",
+            external_url: "SECRET_URL",
+            embedding: [1],
+          }],
+        },
+      }),
+      complete: async () => {
+        throw Error("No replacement");
+      },
+      fail: async () => {},
+    },
+  })(request());
+  const result = await response.json();
+  assert.equal(result.recommendations[0].has_access, false);
+  assert.equal(result.recommendations[0].mentor_id, "mentor");
+  for (const key of ["body", "attachment_path", "external_url", "embedding"]) {
+    assert.ok(!(key in result.recommendations[0]));
+  }
 });

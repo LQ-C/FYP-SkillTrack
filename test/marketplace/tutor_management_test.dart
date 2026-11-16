@@ -34,6 +34,9 @@ Mentor mentor() => Mentor.fromJson({
 
 class MemoryTutors implements TutorRepository {
   @override
+  Future<Mentor?> findMentor(String mentorId) async => (await directory()).where((m) => m.id == mentorId).firstOrNull;
+
+  @override
   String userId = 'mentor';
   @override
   Future<MentorPaymentOffer?> paymentOffer(String mentorId) async => null;

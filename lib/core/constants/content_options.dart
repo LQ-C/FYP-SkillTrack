@@ -10,12 +10,7 @@ const contentCategories = [
   'Software Architecture',
   'Software Testing',
   'Version Control & Collaboration',
-  // Legacy values remain selectable when editing and filtering old resources.
   'Design',
-  'Business',
-  'Languages',
-  'Music',
-  'Lifestyle',
   'Other',
 ];
 const contentLevels = ['Beginner', 'Intermediate', 'Advanced'];

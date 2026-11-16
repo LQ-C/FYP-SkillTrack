@@ -348,13 +348,14 @@ void main() {
   });
 
   testWidgets(
-    'recommendation opens Task Details without resource placeholders',
+    'recommendation with a resource ID opens Task Details for current locked access',
     (tester) async {
       final recommendation = AppNotification.fromMap({
         ...item('1', context: NotificationContextType.task).toMap(),
         'type': 'LEARNING_RESOURCE_RECOMMENDATION',
         'context_type': 'RECOMMENDATION',
         'action_data': {
+          'resource_id': 'locked-or-revoked-resource',
           'resource_count': 1,
           'resource_titles': ['Flutter layout guide'],
         },

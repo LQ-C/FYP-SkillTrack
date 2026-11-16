@@ -147,6 +147,28 @@ class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
   }
 
   @override
+  Future<Mentor?> findMentor(String mentorId) async {
+    final owner = userId;
+    var changed = false;
+    final subscription = userChanges.listen((id) {
+      if (id != owner) changed = true;
+    });
+    try {
+      final row = await client
+          .rpc('tutor_directory')
+          .eq('user_id', mentorId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 20));
+      if (changed || client.auth.currentUser?.id != owner) {
+        throw StateError('Session changed');
+      }
+      return row == null ? null : Mentor.fromJson(row);
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
+  @override
   Future<List<Mentor>> directory() async =>
       (await client.rpc('tutor_directory') as List)
           .map((r) => Mentor.fromJson(Map<String, dynamic>.from(r)))

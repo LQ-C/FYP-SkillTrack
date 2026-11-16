@@ -24,7 +24,23 @@ class _TaskRecommendationsSectionState
     if (opening) return;
     setState(() => opening = true);
     try {
-      await AppRouter.resourceDetails(context, id);
+      final model = widget.viewModel;
+      final resource = await model.prepareOpen(id);
+      if (!mounted ||
+          !identical(model, widget.viewModel) ||
+          resource == null ||
+          !model.visible) {
+        return;
+      }
+      if (resource.hasAccess) {
+        await AppRouter.resourceDetails(context, resource.resourceId);
+      } else if (resource.mentorId != null) {
+        await AppRouter.mentorMaterials(context, resource.mentorId!);
+      }
+      if (mounted && identical(model, widget.viewModel)) {
+        await model.refreshAccess();
+        await widget.bookmarks?.load();
+      }
     } finally {
       if (mounted) setState(() => opening = false);
     }
@@ -137,7 +153,8 @@ class _TaskRecommendationsSectionState
                                         ),
                                   ),
                                 ),
-                                if (widget.bookmarks != null)
+                                if (widget.bookmarks != null &&
+                                    resource.hasAccess)
                                   BookmarkButton(
                                     model: widget.bookmarks!,
                                     resource: resource,
@@ -150,6 +167,18 @@ class _TaskRecommendationsSectionState
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            if (resource.mentorName?.isNotEmpty == true)
+                              Text(
+                                resource.mentorName!,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            if (!resource.hasAccess)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Unlock this mentor’s materials. Sessions are purchased separately.',
+                                ),
+                              ),
                             if (resource.summary.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text(
@@ -163,12 +192,21 @@ class _TaskRecommendationsSectionState
                             ],
                             const SizedBox(height: 4),
                             TextButton.icon(
-                              onPressed: opening
+                              onPressed: opening || model.isLoading
                                   ? null
                                   : () => open(resource.resourceId),
                               iconAlignment: IconAlignment.end,
-                              icon: const Icon(Icons.arrow_forward, size: 18),
-                              label: const Text('View resource'),
+                              icon: Icon(
+                                resource.hasAccess
+                                    ? Icons.arrow_forward
+                                    : Icons.lock_outline,
+                                size: 18,
+                              ),
+                              label: Text(
+                                resource.hasAccess
+                                    ? 'View resource'
+                                    : 'Unlock materials',
+                              ),
                             ),
                           ],
                         ),

@@ -7,25 +7,7 @@ import { recommendAndSave } from "../_shared/recommendations/persistence.ts";
 import type { Embedder } from "../_shared/recommendations/indexer.ts";
 import type { Preferences, TaskCandidate } from "./generator.ts";
 
-// Same matching pipeline; only visibility resolution differs because cron has
-// no user access token. The RPC evaluates actual RLS as this recipient.
-export class ScheduledRecommendationStore extends SupabaseRecommendationStore {
-  constructor(admin: SupabaseClient, private recipient: string) {
-    super(admin, admin);
-  }
-  override async visibleIds(): Promise<string[]> {
-    const rows = await this.rpc("recommendation_resources_for_recipient", {
-      p_user_id: this.recipient,
-    });
-    return (rows ?? []).map((r: { id: string }) => r.id);
-  }
-  override async visibleDetails(ids: string[]) {
-    return await this.rpc("recommendation_resources_for_recipient", {
-      p_user_id: this.recipient,
-      p_ids: ids,
-    }) ?? [];
-  }
-}
+// Manual and scheduled requests share task-owned metadata discovery.
 export type StalledAlertBackend = {
   state(task: TaskCandidate, episode: string): Promise<string>;
   persistIndependently?: boolean;
@@ -134,7 +116,7 @@ export function scheduledStalledAlerts(
         p_stalled_at: episode,
       }),
     async match(task, timeoutMs) {
-      const store = new ScheduledRecommendationStore(admin, task.user_id);
+      const store = new SupabaseRecommendationStore(admin);
       const result = await recommendAndSave(
         {
           userId: task.user_id,

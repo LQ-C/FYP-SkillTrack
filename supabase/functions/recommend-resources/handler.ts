@@ -47,7 +47,15 @@ export function createRecommendationHandler(deps: {
       return json({
         generated: result.generated,
         status: result.status,
-        recommendations: result.recommendations,
+        recommendations: result.recommendations.map((r) => ({
+          resource_id: r.resource_id,
+          title: r.title,
+          summary: Array.from(r.summary).slice(0, 500).join(""),
+          type: r.type,
+          mentor_id: r.mentor_id ?? null,
+          mentor_name: r.mentor_name ?? null,
+          has_access: r.has_access === true,
+        })),
       });
     } catch (error) {
       return failure(error);

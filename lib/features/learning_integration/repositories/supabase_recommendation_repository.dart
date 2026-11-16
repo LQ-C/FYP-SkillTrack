@@ -20,10 +20,9 @@ class SupabaseRecommendationRepository
     final owner = currentUserId;
     try {
       if (owner == null) throw StateError('Signed out');
-      final result = await _client.rpc(
-        'task_recommendations',
-        params: {'p_task_id': taskId},
-      );
+      final result = await _client
+          .rpc('task_recommendations', params: {'p_task_id': taskId})
+          .timeout(const Duration(seconds: 20));
       if (currentUserId != owner) throw StateError('Session changed');
       return SavedTaskRecommendations.fromMap(
         Map<String, dynamic>.from(result as Map),
@@ -67,6 +66,7 @@ class SupabaseRecommendationRepository
         items.map(
           (item) => ResourceRecommendation.fromMap(
             Map<String, dynamic>.from(item as Map),
+            requireAccess: true,
           ),
         ),
       );

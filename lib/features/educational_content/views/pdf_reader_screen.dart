@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 import '../../../app/app_theme.dart';
@@ -11,8 +12,21 @@ class PdfReaderScreen extends StatefulWidget {
     required this.repository,
     required this.id,
     required this.title,
-  });
-  final ContentRepository repository;
+  }) : loadBytes = null,
+       currentUserId = null,
+       userChanges = null;
+  const PdfReaderScreen.document({
+    super.key,
+    required this.title,
+    required this.loadBytes,
+    required this.currentUserId,
+    required this.userChanges,
+  }) : repository = null,
+       id = '';
+  final Future<Uint8List> Function()? loadBytes;
+  final String? Function()? currentUserId;
+  final Stream<String?>? userChanges;
+  final ContentRepository? repository;
   final String id, title;
   @override
   State<PdfReaderScreen> createState() => _PdfReaderScreenState();
@@ -20,7 +34,13 @@ class PdfReaderScreen extends StatefulWidget {
 
 class _PdfReaderScreenState extends State<PdfReaderScreen> {
   final viewer = PdfViewerController();
-  late final model = PdfReaderViewModel(widget.repository, widget.id);
+  late final model = PdfReaderViewModel(
+    widget.repository,
+    widget.id,
+    loadBytes: widget.loadBytes,
+    currentUserId: widget.currentUserId,
+    userChanges: widget.userChanges,
+  );
   @override
   void initState() {
     super.initState();
@@ -144,7 +164,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                       liveRegion: true,
                       child: Text(
                         model.pages == 0
-                            ? 'Opening document…'
+                            ? 'Opening documentâ€¦'
                             : 'Page ${model.page} of ${model.pages}',
                       ),
                     ),

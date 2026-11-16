@@ -167,6 +167,12 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
                   categoryDropdown(
                     context: context,
                     label: 'Teaching category',
+                    helperText:
+                        selectedHeadline == null &&
+                            widget.profile.headline.isNotEmpty &&
+                            !contentCategories.contains(widget.profile.headline)
+                        ? 'Previous category: ${widget.profile.headline}. Select a supported category.'
+                        : null,
                     value: selectedHeadline,
                     options: contentCategories,
                     validator: (value) =>

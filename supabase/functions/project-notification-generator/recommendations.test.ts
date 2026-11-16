@@ -1,7 +1,7 @@
+import { SupabaseRecommendationStore } from "../recommend-resources/store.ts";
 import assert from "node:assert/strict";
 import {
   createStalledAlertDelivery,
-  ScheduledRecommendationStore,
   type StalledAlertBackend,
 } from "./recommendations.ts";
 import type { Preferences, TaskCandidate } from "./generator.ts";
@@ -128,27 +128,30 @@ Deno.test("a failure before any insert can retry with the same episode", async (
   await f.delivery(task, "episode", preferences);
   assert.equal(f.saved.size, 1);
 });
-Deno.test("scheduled store resolves both visibility reads through recipient RLS RPCs", async () => {
+Deno.test("scheduled store resolves both reads through task-owned metadata RPCs", async () => {
   const calls: Record<string, unknown>[] = [];
   const admin = {
     rpc: (name: string, args: Record<string, unknown>) => {
-      assert.equal(name, "recommendation_resources_for_recipient");
+      assert.equal(name, "recommendation_previews_for_recipient");
       calls.push(args);
-      return {
+      const query = {
+        order: () => query,
+        range: () => query,
         abortSignal: () =>
           Promise.resolve({ data: [{ id: "r" }], error: null }),
       };
+      return query;
     },
   };
-  const store = new ScheduledRecommendationStore(
+  const store = new SupabaseRecommendationStore(
     admin as unknown as ConstructorParameters<
-      typeof ScheduledRecommendationStore
+      typeof SupabaseRecommendationStore
     >[0],
-    "owner",
   );
-  assert.deepEqual(await store.visibleIds(), ["r"]);
-  await store.visibleDetails(["r"]);
-  assert.deepEqual(calls, [{ p_user_id: "owner" }, {
+  assert.deepEqual(await store.visibleIds("task", "owner"), ["r"]);
+  await store.visibleDetails("task", "owner", ["r"]);
+  assert.deepEqual(calls, [{ p_task_id: "task", p_user_id: "owner" }, {
+    p_task_id: "task",
     p_user_id: "owner",
     p_ids: ["r"],
   }]);

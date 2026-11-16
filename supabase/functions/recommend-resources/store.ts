@@ -48,7 +48,7 @@ export function adminClient() {
 }
 export class SupabaseRecommendationStore
   implements RecommendationStore, RecommendationPersistence {
-  constructor(private admin: SupabaseClient, private user: SupabaseClient) {}
+  constructor(private admin: SupabaseClient) {}
   async rpc(name: string, args: Record<string, unknown>) {
     const { data, error } = await this.admin.rpc(name, args).abortSignal(
       AbortSignal.timeout(15000),
@@ -102,24 +102,23 @@ export class SupabaseRecommendationStore
     });
     return rows?.[0] ?? null;
   }
-  async visibleIds(): Promise<string[]> {
+  async visibleIds(taskId: string, userId: string): Promise<string[]> {
     const ids: string[] = [];
     const signal = AbortSignal.timeout(15000);
-    // Keyset paging avoids an arbitrary candidate cap before relevance ranking.
-    let after: string | undefined;
-    while (true) {
-      let query = this.user.from("learning_resources").select("id").eq(
-        "status",
-        "published",
-      ).eq("moderation_hidden", false).order("id").limit(500);
-      if (after) query = query.gt("id", after);
-      const { data, error } = await query.abortSignal(signal);
+    // Stable ID order and paging avoid truncating the candidate catalog at 1000.
+    for (let offset = 0;; offset += 500) {
+      const { data, error } = await this.admin.rpc(
+        "recommendation_previews_for_recipient",
+        {
+          p_task_id: taskId,
+          p_user_id: userId,
+        },
+      ).order("id").range(offset, offset + 499).abortSignal(signal);
       if (error) {
         throw new RecommendationError(503, "resource_access_unavailable");
       }
       for (const row of data ?? []) ids.push(row.id);
       if (!data || data.length < 500) return ids;
-      after = data[data.length - 1].id;
     }
   }
   async search(
@@ -155,14 +154,11 @@ export class SupabaseRecommendationStore
       p_keyword_weight: config.keywordWeight,
     });
   }
-  async visibleDetails(ids: string[]) {
-    const { data, error } = await this.user.from("learning_resources").select(
-      "id,title,summary,kind,updated_at",
-    ).in("id", ids).eq("status", "published").eq("moderation_hidden", false)
-      .abortSignal(AbortSignal.timeout(15000));
-    if (error) {
-      throw new RecommendationError(503, "resource_access_unavailable");
-    }
-    return data ?? [];
+  async visibleDetails(taskId: string, userId: string, ids: string[]) {
+    return await this.rpc("recommendation_previews_for_recipient", {
+      p_task_id: taskId,
+      p_user_id: userId,
+      p_ids: ids,
+    }) ?? [];
   }
 }

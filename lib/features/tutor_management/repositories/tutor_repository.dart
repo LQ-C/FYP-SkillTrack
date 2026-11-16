@@ -9,6 +9,7 @@ abstract class TutorRepository {
   Future<void> removeQualification(String path);
   Future<TutorProfile?> profile();
   Future<List<Mentor>> directory();
+  Future<Mentor?> findMentor(String mentorId);
   Future<List<MentorSlot>> slots(String mentorId);
   Future<List<MentorSlot>> availableSlots(String mentorId);
   Future<List<MentorshipSession>> sessions();

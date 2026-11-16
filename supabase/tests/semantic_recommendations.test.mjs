@@ -449,3 +449,98 @@ test('recipient entitlements filter higher-scoring resources before the limit an
  await assert.rejects(db.query('select recommendation_focus_rules()'),/permission denied/);
  await db.exec('reset role');
 });
+
+
+async function lockedSetup(t) {
+ const f=await persistentSetup(t), {db}=f;
+ const mentor='10000000-0000-0000-0000-000000000003';
+ await db.exec(`alter table auth.users add column email_confirmed_at timestamptz default now();
+ alter table profiles add column role text default 'student';
+ create table content_publishers(user_id uuid);
+ create table tutor_profiles(user_id uuid,is_listed boolean);
+ create table mentor_payments(mentor_id uuid,learner_id uuid,status text,purchase_kind text);
+ alter table learning_resources add column author_name text default 'Mentor',add column attachment_path text default 'PRIVATE_PATH';
+ insert into profiles values('${mentor}','mentor');insert into auth.users(id,email) values('${mentor}','mentor@example.test');
+ insert into content_publishers values('${mentor}'); insert into tutor_profiles values('${mentor}',true);
+ update learning_resources set author_id='${mentor}',body='PROTECTED_BODY',external_url='https://private.example/file';
+ drop policy fixture_owner_read on learning_resources;`);
+ const schema=await readFile(new URL('../marketplace_history/combined_schema_marketplace_profiles_v2.sql',import.meta.url),'utf8');
+ for(const name of ['is_verified_account','can_author_content','is_student_account','is_content_publisher','has_mentor_library_access','can_read_mentor_resource']) {
+  const definition=schema.match(new RegExp(`CREATE OR REPLACE FUNCTION "public"\\."${name}"[\\s\\S]*?\\$\\$;`));
+  assert.ok(definition,name); await db.exec(definition[0]);
+ }
+ await db.exec(`create policy actual_paid_access on learning_resources for select to authenticated using(can_read_mentor_resource(author_id,status,moderation_hidden));`);
+ await analyse(db);await save(db,await claim(db));
+ await db.exec(await readFile(new URL('../migrations/023_locked_task_recommendation_previews.sql',import.meta.url),'utf8'));
+ const version=(await db.query('select source_version from resource_embeddings')).rows[0].source_version;
+ const previews=(user=owner,ids=null)=>db.query('select * from recommendation_previews_for_recipient($1,$2,$3)',[task,user,ids]);
+ const complete=(token,sources=[{resource_id:relevant,source_version:version}])=>db.query("select complete_task_recommendations($1,$2,$3,$4,'gte-small','skilltrack-v1-chunk400-mean-l2') result",[task,owner,token,JSON.stringify(sources)]);
+ const asUser=async(sql,args=[],user=owner)=>{
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]); await db.exec('set role authenticated');
+  try{return await db.query(sql,args);}finally{await db.exec('reset role');}
+ };
+ return {...f,mentor,version,previews,complete,asUser};
+}
+
+test('unpaid recommendation metadata ranks and persists without granting content, bookmark or payment access',async t=>{
+ const {db,mentor,previews,begin,complete,asUser}=await lockedSetup(t);
+ const rows=(await previews()).rows;
+ assert.equal(rows.length,1); assert.equal(rows[0].has_access,false);assert.equal(rows[0].mentor_id,mentor);
+ assert.deepEqual(Object.keys(rows[0]).sort(),['id','title','summary','kind','updated_at','mentor_id','mentor_name','has_access'].sort());
+ assert.equal((await match(db,rows.map(r=>r.id))).length,1);
+ assert.equal((await asUser('select * from learning_resources')).rows.length,0);
+ await assert.rejects(asUser('select set_task_resource_bookmark($1,$2,true)',[task,relevant]),/row-level security/);
+ assert.equal((await db.query('select count(*)::int n from mentor_payments')).rows[0].n,0);
+ await complete((await begin()).token);
+ const saved=(await asUser('select task_recommendations($1) result',[task])).rows[0].result;
+ assert.equal(saved.recommendations[0].has_access,false);
+ assert.equal(saved.recommendations[0].mentor_id,mentor);
+ assert.deepEqual(Object.keys(saved.recommendations[0]).sort(),['resource_id','title','summary','type','mentor_id','mentor_name','has_access'].sort());
+ assert.ok(!JSON.stringify(saved).includes('PROTECTED_BODY'));assert.ok(!JSON.stringify(saved).includes('PRIVATE_PATH'));assert.ok(!JSON.stringify(saved).includes('https://private'));
+ assert.ok(!('sources' in saved));
+ await assert.rejects(asUser('select task_recommendations($1)',[task],stranger),/Task access denied/);
+ await assert.rejects(asUser('select * from recommendation_previews_for_recipient($1,$2)',[task,owner]),/permission denied/);
+ await assert.rejects(asUser('select * from recommendation_discovery($1)',[task]),/permission denied/);
+});
+
+test('saved metadata refresh tracks confirmed payment, cancellation, failure and revocation without regenerating',async t=>{
+ const {db,mentor,begin,complete,asUser}=await lockedSetup(t); await complete((await begin()).token);
+ const read=async()=>(await asUser('select task_recommendations($1) result',[task])).rows[0].result;
+ const first=await read();
+ for(const state of ['pending','failed','cancelled','paid','cancelled']) {
+  await db.exec('delete from mentor_payments');
+  await db.query("insert into mentor_payments values($1,$2,$3,'materials')",[mentor,owner,state]);
+  const next=await read();assert.equal(next.generation_id,first.generation_id);
+  assert.equal(next.recommendations[0].has_access,state==='paid');
+  assert.equal((await asUser('select * from learning_resources')).rows.length,state==='paid'?1:0);
+  if(state==='paid') await asUser('select set_task_resource_bookmark($1,$2,true)',[task,relevant]);
+ }
+ assert.equal((await db.query('select count(*)::int n from task_resource_bookmarks')).rows[0].n,1);
+});
+
+test('preview discovery excludes hidden, draft, unlisted, nonpublisher and stale indices before ranking; saved sets survive',async t=>{
+ const {db,previews,begin,complete,asUser}=await lockedSetup(t);await complete((await begin()).token);
+ const generation=(await asUser('select task_recommendations($1) result',[task])).rows[0].result.generation_id;
+ await db.exec('begin');
+ for(const [table,change] of [['learning_resources','moderation_hidden=true'],['learning_resources',"status='draft'"],['tutor_profiles','is_listed=false'],['content_publishers','user_id=null'],['resource_embeddings',"indexed_version='stale',source_version='stale'"],['resource_embeddings',"status='pending'"]]) {
+  await db.exec('savepoint before_change'); await db.exec(`update ${table} set ${change}`);
+  assert.deepEqual((await previews()).rows,[]);
+  assert.deepEqual(await match(db,[relevant]),[]); // forged/stale candidate IDs still fail eligibility
+  const read=(await asUser('select task_recommendations($1) result',[task])).rows[0].result;
+  assert.equal(read.generation_id,generation);assert.deepEqual(read.recommendations,[]);
+  await db.exec('rollback to before_change');
+ }
+ await db.exec('commit');
+ await db.exec("update kanban_tasks set title='Configure Flutter project',description='Initialize Supabase client SDK'");
+ assert.deepEqual(await match(db,[relevant]),[]);
+});
+
+test('locked stalled notifications retain safe titles and task recommendation destination',async t=>{
+ const {db,version,ctx,episode}=await lockedSetup(t);
+ const result=await db.query('select enqueue_stalled_period_alert($1,$2,$3,$4,$5,$6) ok',[task,owner,episode,relevant,version,ctx.source_version]);
+ assert.equal(result.rows[0].ok,true);
+ const row=(await db.query('select type,action_data,message from notifications')).rows[0];
+ assert.equal(row.type,'LEARNING_RESOURCE_RECOMMENDATION');assert.equal(row.action_data.section,'learning_resources');
+ assert.ok(!JSON.stringify(row).includes('PROTECTED'));assert.ok(!JSON.stringify(row).includes('private.example'));
+ assert.equal((await db.query('select count(*)::int n from mentor_payments')).rows[0].n,0);
+});
