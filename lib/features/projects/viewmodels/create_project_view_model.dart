@@ -20,10 +20,26 @@ class CreateProjectViewModel extends ChangeNotifier
   CreateProjectViewModel(
     this._repository, {
     this.original,
+    this.generationTimeout = const Duration(seconds: 120),
     TaskGenerationRepository? generationRepository,
   }) : _generationRepository = generationRepository,
        _startDate = _dateOnly(original?.startDate),
-       _endDate = _dateOnly(original?.endDate);
+       _endDate = _dateOnly(original?.endDate),
+       draftName = original?.name ?? '',
+       draftDescription = original?.description ?? '',
+       draftConstraints = original?.constraints ?? '';
+  final Duration generationTimeout;
+  bool get hasUnsavedFormChanges =>
+      draftName.trim() != (original?.name ?? '').trim() ||
+      draftDescription.trim() != (original?.description ?? '').trim() ||
+      LearningProject.normalizeConstraints(draftConstraints) !=
+          LearningProject.normalizeConstraints(original?.constraints) ||
+      _startDate != _dateOnly(original?.startDate) ||
+      _endDate != _dateOnly(original?.endDate);
+
+  String draftName, draftDescription, draftConstraints;
+  ProjectWithProgress? confirmedProject;
+  bool get hasGenerationAttempt => _pendingName != null;
   final ProjectRepository _repository;
   final TaskGenerationRepository? _generationRepository;
   bool _disposed = false;
@@ -123,7 +139,6 @@ class CreateProjectViewModel extends ChangeNotifier
   Future<ProjectWithProgress?> submit({
     required String name,
     required String description,
-    String status = 'active',
     String? constraints,
   }) async {
     if (_disposed ||
@@ -174,7 +189,9 @@ class CreateProjectViewModel extends ChangeNotifier
             endDate: input.end,
           ),
         );
-        return _disposed ? null : created;
+        if (_disposed || _repository.currentUserId != input.user) return null;
+        confirmedProject = created;
+        return created;
       }
       final updated = await _repository.updateProject(
         original!.copyWith(
@@ -187,12 +204,11 @@ class CreateProjectViewModel extends ChangeNotifier
           clearStartDate: _startDate == null,
           endDate: _endDate,
           clearEndDate: _endDate == null,
-          status: status,
         ),
       );
-      if (_disposed) return null;
+      if (_disposed || _repository.currentUserId != input.user) return null;
       final boardId = await _repository.getProjectBoard(updated.id);
-      if (_disposed) return null;
+      if (_disposed || _repository.currentUserId != input.user) return null;
       return ProjectWithProgress(
         project: updated,
         boardId: boardId,
@@ -266,23 +282,38 @@ class CreateProjectViewModel extends ChangeNotifier
       notifyListeners();
       return null;
     }
+    draftName = name;
+    draftDescription = description;
+    draftConstraints = constraints;
+    _pendingName = name.trim();
+    _pendingDescription = description.trim();
+    _pendingConstraints = trimmedConstraints;
     _isGeneratingTasks = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      final generated = await _generationRepository.generate(
-        title: name.trim(),
-        description: description.trim(),
-        constraints: trimmedConstraints,
-        startDate: _startDate!,
-        endDate: _endDate!,
-      );
-      if (_disposed) return null;
+      final owner = _repository.currentUserId;
+      final generated = await _generationRepository
+          .generate(
+            title: name.trim(),
+            description: description.trim(),
+            constraints: trimmedConstraints,
+            startDate: _startDate!,
+            endDate: _endDate!,
+          )
+          .timeout(
+            generationTimeout,
+            onTimeout: () {
+              throw const AppException(AppErrorMessages.taskGenerationTimedOut);
+            },
+          );
+      if (_disposed || _repository.currentUserId != owner) return null;
       if (generated.isEmpty) {
         _errorMessage = AppErrorMessages.noGeneratedTasks;
         return null;
       }
       _pendingTasks = List.unmodifiable(GeneratedTaskDraft.grouped(generated));
+      rememberGeneratedPreview();
       _pendingName = name.trim();
       _pendingDescription = description.trim();
       _pendingConstraints = trimmedConstraints;
@@ -303,6 +334,8 @@ class CreateProjectViewModel extends ChangeNotifier
 
   @override
   Future<ProjectWithProgress?> confirmGeneratedTasks() async {
+    if (_disposed) return null;
+    if (confirmedProject != null) return confirmedProject;
     if (_disposed ||
         _isSaving ||
         _isGeneratingTasks ||
@@ -344,7 +377,9 @@ class CreateProjectViewModel extends ChangeNotifier
         endDate: generationEndDate,
         generatedTasks: _pendingTasks!,
       );
-      return _disposed ? null : project;
+      if (_disposed || _repository.currentUserId != user) return null;
+      confirmedProject = project;
+      return project;
     } on ProjectWriteRejected catch (error) {
       _confirmationUncertain = false;
       if (!_disposed) _errorMessage = error.message;
@@ -466,6 +501,11 @@ class CreateProjectViewModel extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    draftName = draftDescription = draftConstraints = '';
+    _pendingTasks = null;
+    _pendingName = _pendingDescription = null;
+    _pendingConstraints = '';
+    confirmedProject = null;
     super.dispose();
   }
 }

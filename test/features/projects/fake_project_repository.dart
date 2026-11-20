@@ -310,6 +310,20 @@ class FakeProjectRepository implements ProjectRepository {
   }
 
   @override
+  Future<void> restoreProject(String projectId) async {
+    final item = stored.singleWhere((item) => item.project.id == projectId);
+    await updateProject(
+      item.project.copyWith(
+        status:
+            item.totalTaskCount > 0 &&
+                item.totalTaskCount == item.completedTaskCount
+            ? 'completed'
+            : 'active',
+      ),
+    );
+  }
+
+  @override
   Future<void> archiveProject(String projectId) async {
     final item = stored.where((item) => item.project.id == projectId).single;
     await updateProject(item.project.copyWith(status: 'archived'));

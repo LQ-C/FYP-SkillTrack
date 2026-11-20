@@ -78,20 +78,29 @@ Future<
     FakeKanbanRepository tasksRepo,
   })
 >
-fixture({bool stalled = true}) async {
+fixture({
+  bool stalled = true,
+  DateTime? episode,
+  String taskId = 't',
+  FakeRecommendations? recommendations,
+}) async {
   final tasksRepo = FakeKanbanRepository(
     tasks: [
       sampleTask(
-        't',
+        taskId,
         'Build Flutter layout',
         KanbanStatus.inProgress,
-      ).copyWith(isStalled: stalled),
+      ).copyWith(isStalled: stalled, stalledAt: episode),
     ],
   );
   final tasks = KanbanViewModel(tasksRepo);
   await tasks.initialize('board-1');
-  final repo = FakeRecommendations();
-  final model = TaskRecommendationsViewModel(repo, taskId: 't', tasks: tasks);
+  final repo = recommendations ?? FakeRecommendations();
+  final model = TaskRecommendationsViewModel(
+    repo,
+    taskId: taskId,
+    tasks: tasks,
+  );
   addTearDown(() {
     model.dispose();
     unawaited(repo.sessions.close());

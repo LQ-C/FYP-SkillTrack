@@ -881,6 +881,43 @@ class KanbanViewModel extends ChangeNotifier {
   Future<bool> deleteTask(String taskId) =>
       _save(() => _repository.deleteTask(taskId), 'Task deleted');
 
+  /// Bind the displayed action to this account, board and rollback slot.
+  VoidCallback? undoForFeedback(String feedback) {
+    final owner = _repository.currentUserId;
+    if (owner == null) return null;
+    if (feedback == 'Board archived') {
+      final id = _archivedBoardId;
+      if (id == null) return null;
+      return () {
+        if (!_disposed &&
+            owner == _repository.currentUserId &&
+            id == _archivedBoardId) {
+          restoreArchivedBoard();
+        }
+      };
+    }
+    final action = _undo;
+    final board = _boardId;
+    if (action == null ||
+        board == null ||
+        !const {
+          'Task archived',
+          'Task marked as completed',
+          'Task moved',
+          'Task reopened',
+        }.contains(feedback)) {
+      return null;
+    }
+    return () {
+      if (!_disposed &&
+          owner == _repository.currentUserId &&
+          board == _boardId &&
+          identical(action, _undo)) {
+        undoLastAction();
+      }
+    };
+  }
+
   Future<bool> undoLastAction() async {
     final action = _undo;
     if (action == null) return false;

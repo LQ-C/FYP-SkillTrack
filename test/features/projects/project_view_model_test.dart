@@ -578,7 +578,7 @@ void main() {
     model.dispose();
   });
 
-  test('editing a project updates its fields and status', () async {
+  test('editing project fields preserves its status', () async {
     final repo = FakeProjectRepository(items: [sampleProject('1', 'Flutter')]);
     final model = CreateProjectViewModel(
       repo,
@@ -588,11 +588,10 @@ void main() {
     final result = await model.submit(
       name: '  Flutter Advanced  ',
       description: '  ',
-      status: 'completed',
     );
     expect(result?.project.name, 'Flutter Advanced');
     expect(result?.project.description, null);
-    expect(repo.stored.single.project.status, 'completed');
+    expect(repo.stored.single.project.status, 'active');
     expect(repo.stored.single.project.startDate, DateTime(2026, 10, 1));
     model.dispose();
   });

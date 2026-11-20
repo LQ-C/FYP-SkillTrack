@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -60,18 +61,18 @@ class _ArchivedTasksScreenState extends State<ArchivedTasksScreen> {
     widget.viewModel.clearFeedbackMessage();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Semantics(liveRegion: true, child: Text(message))),
-      );
+      showAppSnackBar(context, message, tone: SnackTone.success);
     });
   }
 
   Future<void> _run(Future<bool> Function() action) async {
     final ok = await action();
     if (!ok && mounted && widget.viewModel.errorMessage != null) {
-      ScaffoldMessenger.of(
+      showAppSnackBar(
         context,
-      ).showSnackBar(SnackBar(content: Text(widget.viewModel.errorMessage!)));
+        widget.viewModel.errorMessage!,
+        tone: SnackTone.error,
+      );
       widget.viewModel.clearError();
     }
   }
@@ -193,9 +194,11 @@ class _ArchivedTasksScreenState extends State<ArchivedTasksScreen> {
     if (!ok) {
       setState(() => _pendingExit = null);
       if (widget.viewModel.errorMessage != null) {
-        ScaffoldMessenger.of(
+        showAppSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text(widget.viewModel.errorMessage!)));
+          widget.viewModel.errorMessage!,
+          tone: SnackTone.error,
+        );
         widget.viewModel.clearError();
       }
       return;

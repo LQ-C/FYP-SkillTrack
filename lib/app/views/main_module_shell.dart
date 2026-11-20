@@ -1,3 +1,4 @@
+import '../../features/ai_task_generation/widgets/initial_generation_status.dart';
 import '../widgets/skilltrack_bottom_navigation.dart';
 import 'package:flutter/material.dart';
 import '../marketplace_dependencies.dart';
@@ -54,11 +55,13 @@ class _MainModuleShellState extends State<MainModuleShell> {
   Widget page(int index) {
     final m = widget.marketplace;
     if (index == 3) {
-      return ProjectDashboardScreen(
-        projectRepository: widget.projectRepository,
-        kanbanRepository: widget.kanbanRepository,
-        badgeController: widget.badgeController,
-        showBottomNavigation: false,
+      return ScaffoldMessenger(
+        child: ProjectDashboardScreen(
+          projectRepository: widget.projectRepository,
+          kanbanRepository: widget.kanbanRepository,
+          badgeController: widget.badgeController,
+          showBottomNavigation: false,
+        ),
       );
     }
     if (m == null) {
@@ -88,6 +91,7 @@ class _MainModuleShellState extends State<MainModuleShell> {
 
   @override
   Widget build(BuildContext context) {
+    InitialGenerationScope.navigationOf(context)?.shellTab(selected);
     visited.add(selected);
     return NotificationBellScope(
       controller: widget.badgeController,

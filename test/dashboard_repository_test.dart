@@ -27,13 +27,21 @@ void main() {
           await release.future;
           rows = [
             {'id': 'b', 'project_id': 'p', 'is_archived': false},
+            {'id': 'c', 'project_id': 'p', 'is_archived': false},
           ];
         }
         if (r.url.path.endsWith('/kanban_tasks')) {
-          taskStarted.complete();
-          rows = [
-            {'board_id': 'b', 'status': 'completed', 'is_archived': false},
-          ];
+          if (!taskStarted.isCompleted) taskStarted.complete();
+          final offset = int.parse(r.url.queryParameters['offset'] ?? '0');
+          rows = offset == 0
+              ? List.filled(500, {
+                  'board_id': 'b',
+                  'status': 'completed',
+                  'is_archived': false,
+                })
+              : [
+                  {'board_id': 'c', 'status': 'todo', 'is_archived': false},
+                ];
         }
         return http.Response(
           jsonEncode(rows),
@@ -57,9 +65,10 @@ void main() {
       release.complete();
     }
     final result = await pending;
-    expect(result.single.totalTaskCount, 1);
-    expect(result.single.completedTaskCount, 1);
-    expect(result.single.progress, 1);
+    expect(result.single.boardId, 'b');
+    expect(result.single.totalTaskCount, 501);
+    expect(result.single.completedTaskCount, 500);
+    expect(result.single.progress, 500 / 501);
     await client.dispose();
   });
 

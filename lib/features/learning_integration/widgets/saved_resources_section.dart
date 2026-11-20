@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import 'package:skilltrack/app/router/app_router.dart';
 import 'package:flutter/material.dart';
 import '../models/resource_recommendation.dart';
@@ -31,14 +32,10 @@ class BookmarkButton extends StatelessWidget {
               if (context.mounted &&
                   model.active &&
                   model.contains(resource.resourceId) != wasSaved) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      wasSaved
-                          ? 'Removed from this task'
-                          : 'Saved to this task',
-                    ),
-                  ),
+                showAppSnackBar(
+                  context,
+                  wasSaved ? 'Removed from this task' : 'Saved to this task',
+                  tone: SnackTone.success,
                 );
               }
             },

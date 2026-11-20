@@ -90,7 +90,7 @@ test('atomic project and task actions against local PostgreSQL', async t => {
     for (const migration of [
       'atomic_kanban_writes', 'project_milestones', 'manual_project_milestones',
       'project_notification_stagnation', 'task_deadline_timezone', 'task_generated_deadline_malaysia',
-      'task_time_tracking', 'task_meaningful_progress', 'task_write_consistency', 'atomic_project_and_task_actions',
+      'task_time_tracking', 'task_meaningful_progress', 'task_write_consistency', 'atomic_project_and_task_actions', '024_automatic_project_status',
     ]) {
       await db.exec(await readFile(new URL(`../migrations/${migration}.sql`, import.meta.url), 'utf8'));
     }
@@ -237,7 +237,9 @@ test('atomic project and task actions against local PostgreSQL', async t => {
       const otherProject = await save(shared,'Other user');
       assert.equal(otherProject.project.owner_id, other);
       assert.notEqual(otherProject.board_id, board);
+      assert.deepEqual(await query("update projects set status='completed' where id=$1 returning status",[otherProject.project.id]),[{status:'active'}]);
       await asUser(owner);
+      assert.deepEqual(await query("update projects set status='archived' where id=$1 returning status",[otherProject.project.id]),[]);
       await query(`insert into kanban_write_requests(user_id,request_id,board_id,payload,saved_count)
         values ($1,$2,$3,'[]'::jsonb,0)`, [owner,shared,board]);
       assert.equal((await query('select board_id from kanban_write_requests where request_id=$1',[shared]))[0].board_id,board);
@@ -290,6 +292,9 @@ test('atomic project and task actions against local PostgreSQL', async t => {
       await act(target,'archive','replacement-archive-001',version(old[0]));
       await act(target,'move','replacement-complete-001',{...version(old[1]),expected_sort_order:old[1].sort_order,status:'completed'});
       const ctx=async()=> (await query('select task_list_replacement_context($1) result',[target]))[0].result;
+      // Replacement remains available when every eligible task has finished.
+      await query("update kanban_tasks set status='completed' where board_id=$1 and not is_archived",[target]);
+      assert.equal((await query('select status from projects where id=$1',[fresh.project.id]))[0].status,'completed');
       const baseline=await ctx();assert.equal(baseline.count,2);
       const submit=(id='replacement-confirm-001',v=baseline.version)=>query('select replace_generated_task_list($1,$2,$3,$4::jsonb) n',[target,id,v,JSON.stringify(plan)]);
       await checkRollback('archived',submit);
@@ -301,6 +306,7 @@ test('atomic project and task actions against local PostgreSQL', async t => {
       const [first,second]=await Promise.all([submit('replacement-confirm-002',current.version),submit('replacement-confirm-002',current.version)]);
       assert.equal(first[0].n,2);assert.deepEqual(first,second);
       const tasks=await query('select * from kanban_tasks where board_id=$1',[target]);
+      assert.equal((await query('select status from projects where id=$1',[fresh.project.id]))[0].status,'active');
       assert.equal(tasks.filter(x=>!x.is_archived).length,2);
       assert.equal(tasks.filter(x=>x.is_archived).length,3);
       const archivedManual=tasks.find(x=>x.id===manual.id);assert.equal(archivedManual.tracking_started_at,null);

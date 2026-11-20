@@ -187,10 +187,13 @@ void main() {
       repo.pendingList!.complete(repo.stored.map((p) => p.project).toList());
       await pending;
       repo.pendingList = null;
-      expect(await vm.markCompleted(vm.projects.single), true);
-      expect(vm.completedCount, 1);
+      expect(await vm.archive(vm.projects.single.project.id), true);
+      expect(vm.completedCount, 0);
       expect(vm.activeCount, 0);
       expect(vm.visibleProjects, isEmpty);
+      expect(await vm.restore('a'), true);
+      expect(vm.activeCount, 1);
+      expect(vm.visibleProjects, hasLength(1));
     },
   );
   test(

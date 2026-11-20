@@ -1,3 +1,5 @@
+import '../features/ai_task_generation/view_models/initial_generation_coordinator.dart';
+import '../features/ai_task_generation/widgets/initial_generation_status.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -48,9 +50,15 @@ class _SkillTrackAppState extends State<SkillTrackApp>
     widget.notificationRepository,
     widget.realtimeService,
   );
+  late final _generation = InitialGenerationCoordinator(
+    widget.projectRepository,
+    widget.taskGenerationRepository,
+  );
+  StreamSubscription<String?>? _accountSubscription;
   StreamSubscription<Object?>? _authSubscription;
   StreamSubscription<PushNotificationTap>? _pushSubscription;
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _generationNavigation = GenerationStatusNavigation();
   PushNotificationTap? _pendingPushNavigation;
   String? _attachmentCleanupUser;
   String? _sessionUser;
@@ -59,6 +67,9 @@ class _SkillTrackAppState extends State<SkillTrackApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _accountSubscription = widget.marketplace?.accounts.userChanges.listen(
+      (_) => _generation.syncSession(),
+    );
     _pushSubscription = widget.pushController?.taps.listen((tap) {
       _pendingPushNavigation = tap;
       WidgetsBinding.instance.addPostFrameCallback((_) => _drainPendingPush());
@@ -86,6 +97,7 @@ class _SkillTrackAppState extends State<SkillTrackApp>
   }
 
   Future<void> _syncSession({bool resumed = false}) async {
+    _generation.syncSession();
     final cleanupUser = widget.kanbanRepository.currentUserId;
     if (_sessionUser != cleanupUser) {
       _sessionUser = cleanupUser;
@@ -138,6 +150,9 @@ class _SkillTrackAppState extends State<SkillTrackApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _accountSubscription?.cancel();
+    _generation.dispose();
+    _generationNavigation.dispose();
     _authSubscription?.cancel();
     _pushSubscription?.cancel();
     if (widget.pushController != null) {
@@ -166,7 +181,24 @@ class _SkillTrackAppState extends State<SkillTrackApp>
     WidgetsBinding.instance.addPostFrameCallback((_) => _drainPendingPush());
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      navigatorObservers: [videoRouteObserver],
+      builder: (context, child) => InitialGenerationScope(
+        coordinator: _generation,
+        navigation: _generationNavigation,
+        child: Overlay.wrap(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              child ?? const SizedBox.shrink(),
+              InitialGenerationStatus(
+                coordinator: _generation,
+                navigatorKey: _navigatorKey,
+                navigation: _generationNavigation,
+              ),
+            ],
+          ),
+        ),
+      ),
+      navigatorObservers: [videoRouteObserver, _generationNavigation],
       title: 'SkillTrack',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,

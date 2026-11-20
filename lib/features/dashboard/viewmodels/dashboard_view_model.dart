@@ -1,6 +1,7 @@
 import '../../profile/repositories/profile_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:async';
+import '../../projects/repositories/project_summary_changes.dart';
 import 'package:skilltrack/core/utils/view_model.dart';
 import '../../tutor_management/models/tutor_models.dart';
 import '../repositories/dashboard_repository.dart';
@@ -27,6 +28,17 @@ class DashboardViewModel extends ViewModel {
       unawaited(retry('profile'));
     });
     _owner = repository?.userId;
+    if (repository is ProjectSummarySource) {
+      _projectChanges = (repository as ProjectSummarySource).projectChanges
+          .listen((user) {
+            if (!isActive || user != _owner || user != repository?.userId) {
+              return;
+            }
+            _projectVersion++;
+            _pending.remove('projects');
+            unawaited(retry('projects'));
+          });
+    }
     _subscription = repository?.userChanges.listen((id) {
       if (id == _owner) return;
       _owner = id;
@@ -46,6 +58,8 @@ class DashboardViewModel extends ViewModel {
   final DashboardRepository? repository;
   StreamSubscription<String?>? _subscription;
   StreamSubscription<String>? _profileChanges;
+  StreamSubscription<String>? _projectChanges;
+  int _projectVersion = 0;
   int _profileVersion = 0;
   String? _owner, name, role;
   int _epoch = 0;
@@ -66,12 +80,14 @@ class DashboardViewModel extends ViewModel {
     if (_pending.containsKey(section)) return _pending[section]!;
     final epoch = _epoch;
     final profileVersion = _profileVersion;
+    final projectVersion = _projectVersion;
     final owner = repository?.userId;
     bool valid() =>
         isActive &&
         epoch == _epoch &&
         owner == repository?.userId &&
-        (section != 'profile' || profileVersion == _profileVersion);
+        (section != 'profile' || profileVersion == _profileVersion) &&
+        (section != 'projects' || projectVersion == _projectVersion);
     final future = Future<void>(() async {
       final timer = Stopwatch()..start();
       try {
@@ -113,6 +129,7 @@ class DashboardViewModel extends ViewModel {
   void dispose() {
     _epoch++;
     _subscription?.cancel();
+    _projectChanges?.cancel();
     _profileChanges?.cancel();
     super.dispose();
   }

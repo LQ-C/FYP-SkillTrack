@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/date_formatter.dart';
@@ -149,9 +150,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
   void _showFeedback() {
     final message = widget.viewModel.feedbackMessage;
     if (message == null || !mounted) return;
-    ScaffoldMessenger.of(
+    showAppSnackBar(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+      message,
+      tone: message == AppErrorMessages.updateNotificationsFailed
+          ? SnackTone.error
+          : message == 'All notifications marked as read'
+          ? SnackTone.success
+          : SnackTone.info,
+    );
     widget.viewModel.clearFeedbackMessage();
   }
 
@@ -380,14 +387,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 badgeController: widget.badgeController,
                 onProject: () => AppRouter.projectDashboard(context),
                 onNotifications: () {},
-                onUnavailable: (name) =>
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          '$name is not available in this prototype.',
-                        ),
-                      ),
-                    ),
+                onUnavailable: (name) => showAppSnackBar(
+                  context,
+                  '$name is not available in this prototype.',
+                  tone: SnackTone.info,
+                ),
               )
             : null,
       );

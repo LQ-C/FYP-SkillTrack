@@ -1,3 +1,4 @@
+import 'project_summary_changes.dart';
 import '../../../core/utils/debug_timing.dart';
 import '../../kanban/models/kanban_task.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,11 +13,21 @@ import '../models/project_with_progress.dart';
 import 'project_repository.dart';
 
 class SupabaseProjectRepository
-    implements ProjectRepository, ProjectProgressSource, ProjectSessionSource {
+    implements
+        ProjectRepository,
+        ProjectProgressSource,
+        ProjectSessionSource,
+        ProjectSummarySource {
+  @override
+  Stream<String> get projectChanges =>
+      changes?.projectChanges ?? const Stream.empty();
   @override
   Stream<String?> get userChanges =>
       _client.auth.onAuthStateChange.map((e) => e.session?.user.id).distinct();
-  SupabaseProjectRepository(this._client);
+  SupabaseProjectRepository(this._client, {this.changes});
+  final ProjectSummaryChanges? changes;
+  Future<T> _summaryWrite<T>(Future<T> Function() action) =>
+      changes?.track(currentUserId, () => _guard(action)) ?? _guard(action);
   final SupabaseClient _client;
 
   @override
@@ -162,7 +173,7 @@ class SupabaseProjectRepository
     DateTime? startDate,
     DateTime? endDate,
     List<GeneratedTaskDraft>? generatedTasks,
-  }) => _guard(() async {
+  }) => _summaryWrite(() async {
     _userId();
     try {
       final result =
@@ -205,28 +216,29 @@ class SupabaseProjectRepository
   });
 
   @override
-  Future<LearningProject> updateProject(LearningProject project) => _guard(
-    () async {
-      final row = await _client
-          .from('projects')
-          .update({
-            'name': project.name,
-            'description': project.description,
-            'constraints_text': _constraints(project.constraints),
-            'status': project.status,
-            'start_date': project.startDate?.toIso8601String().split('T').first,
-            'end_date': project.endDate?.toIso8601String().split('T').first,
-          })
-          .eq('id', project.id)
-          .eq('owner_id', _userId())
-          .select()
-          .single();
-      return LearningProject.fromMap(row);
-    },
-  );
+  Future<LearningProject> updateProject(LearningProject project) =>
+      _summaryWrite(() async {
+        final row = await _client
+            .from('projects')
+            .update({
+              'name': project.name,
+              'description': project.description,
+              'constraints_text': _constraints(project.constraints),
+              'start_date': project.startDate
+                  ?.toIso8601String()
+                  .split('T')
+                  .first,
+              'end_date': project.endDate?.toIso8601String().split('T').first,
+            })
+            .eq('id', project.id)
+            .eq('owner_id', _userId())
+            .select()
+            .single();
+        return LearningProject.fromMap(row);
+      });
 
   @override
-  Future<void> archiveProject(String projectId) => _guard(() async {
+  Future<void> archiveProject(String projectId) => _summaryWrite(() async {
     await _client
         .from('projects')
         .update({'status': 'archived'})
@@ -237,7 +249,20 @@ class SupabaseProjectRepository
   });
 
   @override
-  Future<void> deleteProject(String projectId) => _guard(() async {
+  Future<void> restoreProject(String projectId) => _summaryWrite(() async {
+    // PostgreSQL derives the actual status when leaving the archive.
+    await _client
+        .from('projects')
+        .update({'status': 'active'})
+        .eq('id', projectId)
+        .eq('owner_id', _userId())
+        .eq('status', 'archived')
+        .select('id')
+        .single();
+  });
+
+  @override
+  Future<void> deleteProject(String projectId) => _summaryWrite(() async {
     await _client
         .from('projects')
         .delete()
@@ -256,6 +281,8 @@ class SupabaseProjectRepository
         .select('id')
         .eq('project_id', projectId)
         .eq('is_archived', false)
+        .order('id')
+        .limit(1)
         .maybeSingle();
     return board?['id']?.toString();
   });
@@ -266,6 +293,18 @@ class SupabaseProjectRepository
         return progressForProjects(await getUserProjects());
       });
 
+  Future<List<Map<String, dynamic>>> _progressRows(
+    Future<List<Map<String, dynamic>>> Function(int from, int to) fetch,
+  ) async {
+    const size = 500;
+    final rows = <Map<String, dynamic>>[];
+    for (var from = 0; ; from += size) {
+      final page = await fetch(from, from + size - 1);
+      rows.addAll(page);
+      if (page.length < size) return rows;
+    }
+  }
+
   @override
   Future<List<ProjectWithProgress>> progressForProjects(
     List<LearningProject> projects,
@@ -275,56 +314,67 @@ class SupabaseProjectRepository
     final results = await Future.wait<dynamic>([
       debugTimed(
         'Project boards',
-        () => _client
-            .from('kanban_boards')
-            .select('id,project_id,is_archived')
-            .inFilter('project_id', ids),
+        () => _progressRows(
+          (from, to) => _client
+              .from('kanban_boards')
+              .select('id,project_id,is_archived')
+              .inFilter('project_id', ids)
+              .eq('is_archived', false)
+              .order('id')
+              .range(from, to),
+        ),
       ),
       debugTimed(
         'Project task counts',
-        () => _client
-            .from('kanban_tasks')
-            .select(
-              'board_id,status,is_archived,is_stalled,stagnation_score,kanban_boards!inner(project_id,is_archived)',
-            )
-            .inFilter('kanban_boards.project_id', ids)
-            .eq('kanban_boards.is_archived', false)
-            .eq('is_archived', false),
+        () => _progressRows(
+          (from, to) => _client
+              .from('kanban_tasks')
+              .select(
+                'board_id,status,is_archived,is_stalled,stagnation_score,kanban_boards!inner(project_id,is_archived)',
+              )
+              .inFilter('kanban_boards.project_id', ids)
+              .eq('kanban_boards.is_archived', false)
+              .eq('is_archived', false)
+              .order('id')
+              .range(from, to),
+        ),
       ),
     ]);
     final boards = (results[0] as List).cast<Map<String, dynamic>>();
     final activeBoards = boards.where((board) => board['is_archived'] != true);
-    final boardByProject = {
+    final boardProjects = {
       for (final board in activeBoards)
-        board['project_id'].toString(): board['id'].toString(),
+        board['id'].toString(): board['project_id'].toString(),
     };
-    final boardIds = boardByProject.values.toList();
-    final taskRows = (results[1] as List).cast<Map<String, dynamic>>().where(
-      (row) => boardIds.contains(row['board_id']),
-    );
+    final boardByProject = <String, String>{};
+    for (final boardId in boardProjects.keys.toList()..sort()) {
+      boardByProject.putIfAbsent(boardProjects[boardId]!, () => boardId);
+    }
+    final taskRows = (results[1] as List).cast<Map<String, dynamic>>();
     final stalled = <String, int>{};
     final counts = <String, ({int total, int completed})>{};
     for (final task in taskRows) {
-      final boardId = task['board_id'].toString();
+      final projectId = boardProjects[task['board_id']];
+      if (projectId == null) continue;
       final item = KanbanTask.fromMap(task);
       if (!item.isCompleted && item.shouldShowStalled) {
-        stalled[boardId] = (stalled[boardId] ?? 0) + 1;
+        stalled[projectId] = (stalled[projectId] ?? 0) + 1;
       }
-      final previous = counts[boardId] ?? (total: 0, completed: 0);
-      counts[boardId] = (
+      final previous = counts[projectId] ?? (total: 0, completed: 0);
+      counts[projectId] = (
         total: previous.total + 1,
         completed: previous.completed + (task['status'] == 'completed' ? 1 : 0),
       );
     }
     return projects.map((project) {
       final boardId = boardByProject[project.id];
-      final count = counts[boardId];
+      final count = counts[project.id];
       return ProjectWithProgress(
         project: project,
         boardId: boardId,
         totalTaskCount: count?.total ?? 0,
         completedTaskCount: count?.completed ?? 0,
-        stalledTaskCount: stalled[boardId] ?? 0,
+        stalledTaskCount: stalled[project.id] ?? 0,
       );
     }).toList();
   });

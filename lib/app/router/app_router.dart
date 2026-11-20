@@ -1,3 +1,7 @@
+import '../widgets/unsaved_changes_guard.dart';
+import '../../features/task_calendar/repositories/task_calendar_repository.dart';
+import '../../features/task_calendar/viewmodels/task_calendar_view_model.dart';
+import '../../features/task_calendar/views/task_calendar_screen.dart';
 import '../../features/tutor_management/views/mentor_detail_screen.dart';
 import '../../features/tutor_management/models/tutor_models.dart';
 import '../../features/tutor_management/repositories/tutor_repository.dart';
@@ -51,6 +55,7 @@ import '../../features/notifications/viewmodels/push_notification_controller.dar
 class AppRoutes {
   static const projectDashboard = '/projects';
   static const createProject = '/projects/create';
+  static const taskCalendar = '/projects/calendar';
   static const generatedTaskPreview = '/projects/create/generated-tasks';
   static const editProject = '/projects/edit';
   static const kanbanBoard = '/projects/board';
@@ -224,6 +229,15 @@ class AppRouter {
                 repository: notificationRepository!,
                 push: pushPreferences,
               );
+      case AppRoutes.taskCalendar:
+        page = kanbanRepository is TaskCalendarRepository
+            ? TaskCalendarScreen(
+                viewModel: TaskCalendarViewModel(
+                  kanbanRepository as TaskCalendarRepository,
+                  projectRepository,
+                ),
+              )
+            : const _RouteUnavailable();
       case AppRoutes.createProject:
         page = CreateProjectScreen(
           repository: projectRepository,
@@ -337,6 +351,9 @@ class AppRouter {
   static Future<void> mentorMaterials(BuildContext context, String mentorId) =>
       _pushOnce(context, '/marketplace/mentor-materials', arguments: mentorId);
 
+  static Future<void> taskCalendar(BuildContext context) =>
+      _pushOnce(context, AppRoutes.taskCalendar);
+
   static Future<void> resourceDetails(BuildContext context, String id) =>
       Navigator.of(
         context,
@@ -351,12 +368,20 @@ class AppRouter {
   static Future<ProjectWithProgress?> generatedTaskPreview(
     BuildContext context,
     CreateProjectViewModel viewModel,
-  ) async =>
-      (await Navigator.of(context).pushNamed<dynamic>(
+  ) async {
+    final navigator = Navigator.of(context);
+    final key = (navigator, AppRoutes.generatedTaskPreview);
+    if (!_opening.add(key)) return null;
+    try {
+      return await navigator.pushNamed<dynamic>(
             AppRoutes.generatedTaskPreview,
             arguments: GeneratedTaskPreviewRouteArgs(viewModel),
-          ))
+          )
           as ProjectWithProgress?;
+    } finally {
+      _opening.remove(key);
+    }
+  }
 
   static Future<bool?> additionalTaskPreview(
     BuildContext context,
@@ -426,7 +451,11 @@ class AppRouter {
   }) {
     final navigator = navigatorKey.currentState;
     if (navigator == null) return false;
-    navigator.popUntil((route) => route.isFirst);
+    // A push tap can open on top of a dirty editor without destroying its input.
+    navigator.popUntil(
+      (route) =>
+          route.isFirst || route.popDisposition == RoutePopDisposition.doNotPop,
+    );
     navigator.pushNamed<void>(
       AppRoutes.notifications,
       arguments: notificationId == null
@@ -442,9 +471,11 @@ class AppRouter {
   static Future<void> notificationPreferences(BuildContext context) =>
       Navigator.of(context).pushNamed<void>(AppRoutes.notificationPreferences);
 
-  static void projectDashboard(BuildContext context) => Navigator.of(
-    context,
-  ).popUntil((route) => route.settings.name == AppRoutes.projectDashboard);
+  static void projectDashboard(BuildContext context) =>
+      UnsavedChangesGuard.returnTo(
+        Navigator.of(context),
+        (route) => route.settings.name == AppRoutes.projectDashboard,
+      );
 }
 
 class _NotificationPreferencesRoute extends StatefulWidget {
@@ -608,13 +639,15 @@ class _BoardRouteState extends State<_BoardRoute> {
   }
 
   @override
-  Widget build(BuildContext context) => KanbanBoardScreen(
-    viewModel: _model,
-    appendViewModel: _append,
-    projectId: widget.args.projectId,
-    boardId: widget.args.boardId,
-    projectName: widget.args.projectName,
-    projectStatus: widget.args.projectStatus,
+  Widget build(BuildContext context) => ScaffoldMessenger(
+    child: KanbanBoardScreen(
+      viewModel: _model,
+      appendViewModel: _append,
+      projectId: widget.args.projectId,
+      boardId: widget.args.boardId,
+      projectName: widget.args.projectName,
+      projectStatus: widget.args.projectStatus,
+    ),
   );
 }
 
@@ -693,29 +726,49 @@ class _TaskDetailsRouteState extends State<_TaskDetailsRoute> {
     projectRepository: widget.projectRepository,
     projectId: widget.args.projectId,
   );
-  late final Future<void> _ready = _initialize();
+  late final Future<void> _ready = _model.initialize(
+    widget.args.boardId,
+    widget.args.taskId,
+  );
   TaskRecommendationsViewModel? _recommendations;
   TaskBookmarksViewModel? _bookmarks;
 
-  Future<void> _initialize() async {
-    final (_, project) = await (
-      _model.initialize(widget.args.boardId, widget.args.taskId),
-      widget.recommendationRepository == null
-          ? Future<LearningProject?>.value()
-          : widget.projectRepository
-                .getProject(widget.args.projectId)
-                // A recommendation-context failure must not block other task actions.
-                .onError((_, _) => null),
-    ).wait;
-    if (!mounted) return;
-    final repository = widget.recommendationRepository;
-    if (repository is BookmarkRepository) {
-      _bookmarks = TaskBookmarksViewModel(
-        repository as BookmarkRepository,
-        widget.args.taskId,
-      );
+  @override
+  void initState() {
+    super.initState();
+    if (widget.recommendationRepository != null) {
+      unawaited(_initializeRecommendations());
     }
-    if (repository != null) {
+  }
+
+  Future<void> _initializeRecommendations() async {
+    final repository = widget.recommendationRepository!;
+    final owner = repository.currentUserId;
+    var sessionEnded = false;
+    final subscription = repository.userChanges.listen((id) {
+      if (id != owner) sessionEnded = true;
+    });
+    try {
+      final (_, project) = await (
+        _ready,
+        widget.projectRepository
+            .getProject(widget.args.projectId)
+            .timeout(const Duration(seconds: 20))
+            // A recommendation-context failure must not block other task actions.
+            .onError((_, _) => null),
+      ).wait;
+      if (!mounted ||
+          sessionEnded ||
+          owner == null ||
+          owner != repository.currentUserId) {
+        return;
+      }
+      if (repository is BookmarkRepository) {
+        _bookmarks = TaskBookmarksViewModel(
+          repository as BookmarkRepository,
+          widget.args.taskId,
+        );
+      }
       _recommendations = TaskRecommendationsViewModel(
         repository,
         taskId: widget.args.taskId,
@@ -727,6 +780,9 @@ class _TaskDetailsRouteState extends State<_TaskDetailsRoute> {
           !_recommendations!.hasRequested) {
         unawaited(_recommendations!.getRecommendations());
       }
+      setState(() {});
+    } finally {
+      await subscription.cancel();
     }
   }
 
@@ -771,16 +827,18 @@ class _TaskDetailsRouteState extends State<_TaskDetailsRoute> {
       if (snapshot.hasError || _model.errorMessage != null || task == null) {
         return const _RouteUnavailable();
       }
-      return Scaffold(
-        appBar: AppBar(title: const Text('Task Details')),
-        body: TaskDetailsSheet(
-          taskId: widget.args.taskId,
-          viewModel: _model,
-          recommendations: _recommendations,
-          bookmarks: _bookmarks,
-          showLearningResources: widget.args.showLearningResources,
-          onEdit: _isOpeningEdit ? null : _edit,
-          fullScreen: true,
+      return ScaffoldMessenger(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('Task Details')),
+          body: TaskDetailsSheet(
+            taskId: widget.args.taskId,
+            viewModel: _model,
+            recommendations: _recommendations,
+            bookmarks: _bookmarks,
+            showLearningResources: widget.args.showLearningResources,
+            onEdit: _isOpeningEdit ? null : _edit,
+            fullScreen: true,
+          ),
         ),
       );
     },

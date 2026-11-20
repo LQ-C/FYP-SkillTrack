@@ -117,6 +117,11 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 | 5 | `supabase/migrations/019_resource_storage_policy_helper_permission.sql` | Grants the authenticated policy helper permission required by file access |
 | 6 | `supabase/migrations/020_mentor_resource_previews.sql` | Safe mentor-card preview metadata, separate from protected content |
 | 7 | `supabase/migrations/021_expand_resource_categories.sql` | Adds software categories while preserving existing accepted values |
+| 8 | `supabase/migrations/022_focused_recommendation_relevance.sql` | Adds task-specific relevance scoring for resource recommendations |
+| 9 | `supabase/migrations/023_locked_task_recommendation_previews.sql` | Adds the metadata-only discovery RPC used by manual and stalled-task recommendations, including locked materials |
+| 10 | `supabase/migrations/024_automatic_project_status.sql` | Derives project status from eligible tasks and reconciles existing non-archived projects |
+
+Migration `023` depends on `022`. Apply both before running the current recommendation functions. Run `024` once as one transaction during a quiet write window. It reconciles existing non-archived projects against non-archived tasks on non-archived boards. Empty projects become active. No Edge Function deployment is required for this change.
 
 The combined baseline already represents the older integration stages, including extraction and task-list replacement. Do not follow it by replaying migrations `001`–`016`, the dated marketplace history, or all standalone project/task/notification scripts. Those files document prior stages and can overlap or supersede each other.
 

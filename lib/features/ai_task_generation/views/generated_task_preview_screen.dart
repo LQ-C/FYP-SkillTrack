@@ -1,3 +1,5 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
+import '../widgets/initial_generation_status.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/router/app_router.dart';
@@ -76,9 +78,20 @@ class _GeneratedTaskPreviewScreenState
     }
   }
 
-  void _cancel(BuildContext context) {
+  Future<void> _cancel(BuildContext context) async {
     if (_busy) {
       return;
+    }
+    if (_feedback.text.trim().isNotEmpty || viewModel.hasEditedPreview) {
+      setState(() => _isShowingOverlay = true);
+      final discard = await UnsavedChangesGuard.confirm(context);
+      if (!context.mounted || !mounted) return;
+      setState(() => _isShowingOverlay = false);
+      if (discard != true ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          _busy) {
+        return;
+      }
     }
     setState(() => _isLeaving = true);
     viewModel.cancelGeneratedTaskPreview();
@@ -167,10 +180,17 @@ class _GeneratedTaskPreviewScreenState
       final replacement =
           viewModel.generationMode == TaskGenerationMode.replace;
       final theme = Theme.of(context);
-      return PopScope<Object?>(
-        canPop: !busy,
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) viewModel.cancelGeneratedTaskPreview();
+      final retained = identical(
+        InitialGenerationScope.maybeOf(context)?.model,
+        viewModel,
+      );
+      return UnsavedChangesGuard(
+        dirty: () =>
+            _feedback.text.trim().isNotEmpty ||
+            (!retained && viewModel.hasEditedPreview),
+        blocked: () => _busy,
+        onExit: () {
+          if (!_isLeaving && !retained) viewModel.cancelGeneratedTaskPreview();
         },
         child: Scaffold(
           appBar: AppBar(
@@ -183,7 +203,7 @@ class _GeneratedTaskPreviewScreenState
             ),
             leading: IconButton(
               tooltip: 'Back',
-              onPressed: busy ? null : () => _cancel(context),
+              onPressed: busy ? null : () => UnsavedChangesGuard.back(context),
               icon: const Icon(Icons.arrow_back),
             ),
           ),

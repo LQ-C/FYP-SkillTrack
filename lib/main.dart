@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'features/projects/repositories/project_summary_changes.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,6 +72,7 @@ Future<void> main() async {
   }
   await Supabase.initialize(url: url, publishableKey: key);
   final client = Supabase.instance.client;
+  final projectChanges = ProjectSummaryChanges();
   final notifications = SupabaseNotificationRepository(client);
   final push = PushNotificationController(
     notifications,
@@ -80,10 +82,16 @@ Future<void> main() async {
   );
   runApp(
     SkillTrackApp(
-      marketplace: MarketplaceDependencies(client),
-      projectRepository: SupabaseProjectRepository(client),
+      marketplace: MarketplaceDependencies(client, changes: projectChanges),
+      projectRepository: SupabaseProjectRepository(
+        client,
+        changes: projectChanges,
+      ),
       recommendationRepository: SupabaseRecommendationRepository(client),
-      kanbanRepository: SupabaseKanbanRepository(client),
+      kanbanRepository: SupabaseKanbanRepository(
+        client,
+        changes: projectChanges,
+      ),
       taskGenerationRepository: SupabaseTaskGenerationRepository(
         AiTaskGenerationService(client),
       ),

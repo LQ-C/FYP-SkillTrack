@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:skilltrack/features/projects/repositories/project_summary_changes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skilltrack/features/dashboard/repositories/dashboard_repository.dart';
 import 'package:skilltrack/features/dashboard/viewmodels/dashboard_view_model.dart';
@@ -6,7 +7,10 @@ import 'package:skilltrack/features/projects/models/project_with_progress.dart';
 import 'package:skilltrack/features/projects/models/learning_project.dart';
 import 'package:skilltrack/features/tutor_management/models/tutor_models.dart';
 
-class FakeDashboard implements DashboardRepository {
+class FakeDashboard implements DashboardRepository, ProjectSummarySource {
+  final writes = ProjectSummaryChanges();
+  @override
+  Stream<String> get projectChanges => writes.projectChanges;
   @override
   String? userId = 'first';
   final changes = StreamController<String?>.broadcast(sync: true);
@@ -73,6 +77,24 @@ void main() {
       expect(vm.session, isNull);
       expect(vm.errors, isEmpty);
       expect(repository.calls, 1);
+    },
+  );
+  test(
+    'committed task writes refresh the owner project section and supersede stale counts',
+    () async {
+      final old = Completer<DashboardProjects>();
+      repository.pending = old;
+      final pending = vm.load();
+      await Future<void>.delayed(Duration.zero);
+      repository.pending = null;
+      await repository.writes.track('other', () async {});
+      expect(repository.calls, 1);
+      await repository.writes.track(repository.userId, () async {});
+      await vm.retry('projects');
+      expect(repository.calls, 2);
+      old.complete(DashboardProjects(99, 0, 0, []));
+      await pending;
+      expect(vm.projects!.active, 2);
     },
   );
   test('deduplicates concurrent refresh and retains displayed data', () async {

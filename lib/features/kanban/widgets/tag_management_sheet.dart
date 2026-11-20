@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/router/app_router.dart';
@@ -60,12 +61,10 @@ class _TagManagementSheetState extends State<TagManagementSheet> {
       if (confirm != true || !context.mounted) return;
       final ok = await viewModel.deleteTag(tag.id);
       if (!ok && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              viewModel.errorMessage ?? AppErrorMessages.deleteTagFailed,
-            ),
-          ),
+        showAppSnackBar(
+          context,
+          viewModel.errorMessage ?? AppErrorMessages.deleteTagFailed,
+          tone: SnackTone.error,
         );
         viewModel.clearError();
       }

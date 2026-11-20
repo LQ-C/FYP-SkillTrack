@@ -285,6 +285,8 @@ void main() {
       );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
       expect(projects.milestones, isEmpty);
       expect(
         tester
@@ -296,6 +298,8 @@ void main() {
       await _openDialog(tester);
       await _create(tester, 'Saved');
       await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(projects.milestones.single.title, 'Saved');
       expect(tasks.stored, isEmpty);
@@ -423,6 +427,8 @@ void main() {
       await _openDialog(tester);
       await _create(tester, 'Board milestone');
       await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(tasks.stored, isEmpty);
       expect(model.availableMilestones.single.title, 'Board milestone');

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../kanban/viewmodels/kanban_view_model.dart';
@@ -50,6 +51,48 @@ class TaskRecommendationsViewModel extends ChangeNotifier {
       _owner != null &&
       _repository.currentUserId == _owner;
   bool _current(int version) => _active && version == _version;
+
+  SharedPreferences? _preferences;
+  String? _shownSuggestion;
+  String? get suggestionEpisode {
+    if (!_active ||
+        !_eligible ||
+        _loading ||
+        _error != null ||
+        _items.isEmpty) {
+      return null;
+    }
+    final task = _tasks.allTasks.where((t) => t.id == taskId).firstOrNull;
+    final episode = task?.stalledAt;
+    if (task == null || !task.isStalled || episode == null) return null;
+    return 'skilltrack.resources.stalled.$_owner.$taskId.${episode.toUtc().microsecondsSinceEpoch}';
+  }
+
+  bool unseenSuggestion(String key) =>
+      key == suggestionEpisode &&
+      key != _shownSuggestion &&
+      _preferences != null &&
+      _preferences!.getBool(key) != true;
+
+  Future<bool> prepareSuggestion(String key) async {
+    if (suggestionEpisode != key) return false;
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      return unseenSuggestion(key);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> suggestionPresented(String key) async {
+    if (!unseenSuggestion(key)) return;
+    _shownSuggestion = key;
+    try {
+      await _preferences!.setBool(key, true);
+    } catch (_) {
+      // Keep the current visit deduplicated if local storage is unavailable.
+    }
+  }
 
   void setProjectActive(bool active) {
     _projectActive = active;

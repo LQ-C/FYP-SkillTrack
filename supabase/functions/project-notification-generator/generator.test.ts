@@ -251,6 +251,17 @@ test("project deadline uses project context and has no task or board", async () 
   );
 });
 
+test("reactivating a project retains the handled deadline window", async () => {
+  const store = new FakeStore();
+  store.projects = [project()];
+  await generateNotifications(store, now);
+  store.projects[0].project_status = "completed";
+  await generateNotifications(store, now);
+  store.projects[0].project_status = "active";
+  assert.equal((await generateNotifications(store, now)).duplicates, 1);
+  assert.equal(store.saved.length, 1);
+});
+
 test("completed or archived projects receive no reminder", async () => {
   const store = new FakeStore();
   store.projects = [

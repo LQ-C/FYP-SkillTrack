@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../projects/models/project_with_progress.dart';
 import '../../projects/models/learning_project.dart';
+import '../../projects/repositories/project_summary_changes.dart';
 import '../../projects/repositories/supabase_project_repository.dart';
 import '../../tutor_management/models/tutor_models.dart';
 
@@ -18,8 +19,13 @@ abstract class DashboardRepository {
   Future<MentorshipSession?> session(DateTime now);
 }
 
-class SupabaseDashboardRepository implements DashboardRepository {
-  SupabaseDashboardRepository(this.client);
+class SupabaseDashboardRepository
+    implements DashboardRepository, ProjectSummarySource {
+  SupabaseDashboardRepository(this.client, {this.changes});
+  final ProjectSummaryChanges? changes;
+  @override
+  Stream<String> get projectChanges =>
+      changes?.projectChanges ?? const Stream.empty();
   final SupabaseClient client;
   @override
   String? get userId => client.auth.currentUser?.id;

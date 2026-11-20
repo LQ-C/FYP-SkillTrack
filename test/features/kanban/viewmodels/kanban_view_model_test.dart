@@ -551,6 +551,28 @@ void main() {
       },
     );
 
+    test('a superseded Undo cannot roll back the next task', () async {
+      final model = KanbanViewModel(
+        FakeKanbanRepository(
+          tasks: [
+            sampleTask('1', 'First', KanbanStatus.todo),
+            sampleTask('2', 'Next', KanbanStatus.todo),
+          ],
+        ),
+      );
+      await model.initialize();
+      await model.completeTask('1');
+      final first = model.undoForFeedback(model.feedbackMessage!)!;
+      await model.completeTask('2');
+      first();
+      await Future<void>.delayed(Duration.zero);
+      expect(model.tasks(KanbanStatus.completed), hasLength(2));
+      model.undoForFeedback(model.feedbackMessage!)!();
+      await Future<void>.delayed(Duration.zero);
+      expect(model.tasks(KanbanStatus.todo).single.id, '2');
+      model.dispose();
+    });
+
     test('completion and reopening update timestamps and progress', () async {
       final model = KanbanViewModel(
         FakeKanbanRepository(

@@ -1,3 +1,7 @@
+import '../../projects/repositories/project_summary_changes.dart';
+import '../../task_calendar/repositories/task_calendar_repository.dart';
+import '../../task_calendar/models/calendar_task.dart';
+import '../../../core/utils/date_formatter.dart';
 import 'package:http/http.dart' as http;
 import '../services/attachment_reader.dart';
 import 'dart:async';
@@ -21,15 +25,75 @@ import '../../ai_task_generation/models/task_generation_request.dart';
 class SupabaseKanbanRepository
     implements
         KanbanRepository,
+        TaskCalendarRepository,
         TaskListReplacementRepository,
         TaskAttachmentPreviewRepository {
-  SupabaseKanbanRepository(this._client);
+  SupabaseKanbanRepository(this._client, {this.changes});
+  final ProjectSummaryChanges? changes;
+  Future<T> _summaryWrite<T>(Future<T> Function() action) =>
+      changes?.track(currentUserId, () => _guard(action)) ?? _guard(action);
   final SupabaseClient _client;
   static const _bucket = 'task-attachments';
   final _cleaningUsers = <String>{};
 
   @override
   String? get currentUserId => _client.auth.currentUser?.id;
+
+  @override
+  Stream<String?> get userChanges =>
+      _client.auth.onAuthStateChange.map((e) => e.session?.user.id).distinct();
+
+  @override
+  Future<List<CalendarTask>> calendarTasks({
+    required DateTime start,
+    required DateTime end,
+    String? projectId,
+    bool showCompleted = false,
+  }) => _guard(() async {
+    final owner = currentUserId;
+    if (owner == null) {
+      throw const AppException('Sign in to view your task calendar.');
+    }
+    var changed = false;
+    final subscription = userChanges.listen((id) {
+      if (id != owner) changed = true;
+    });
+    final rows = <CalendarTask>[];
+    try {
+      for (var offset = 0; ; offset += 500) {
+        var query = _client
+            .from('kanban_tasks')
+            .select(
+              'id,board_id,title,status,priority,deadline,deadline_has_time,kanban_boards!inner(id,project_id,is_archived,projects!inner(id,owner_id,name,status))',
+            )
+            .eq('is_archived', false)
+            .eq('kanban_boards.is_archived', false)
+            .eq('kanban_boards.projects.owner_id', owner)
+            .neq('kanban_boards.projects.status', 'archived')
+            .gte(
+              'deadline',
+              DateFormatter.fromMalaysia(start).toIso8601String(),
+            )
+            .lt('deadline', DateFormatter.fromMalaysia(end).toIso8601String());
+        if (projectId != null) {
+          query = query.eq('kanban_boards.project_id', projectId);
+        }
+        if (!showCompleted) query = query.neq('status', 'completed');
+        final page = await query
+            .order('deadline')
+            .order('id')
+            .range(offset, offset + 499)
+            .timeout(const Duration(seconds: 20));
+        if (changed || currentUserId != owner) {
+          throw StateError('Session changed');
+        }
+        rows.addAll(page.map(CalendarTask.fromMap));
+        if (page.length < 500) return rows;
+      }
+    } finally {
+      await subscription.cancel();
+    }
+  });
 
   @override
   Future<void> signIn(String email, String password) => _guard(() async {
@@ -89,7 +153,7 @@ class SupabaseKanbanRepository
 
   @override
   Future<void> setBoardArchived(String boardId, bool archived) =>
-      _guard(() async {
+      _summaryWrite(() async {
         await _client
             .from('kanban_boards')
             .update({'is_archived': archived})
@@ -258,7 +322,7 @@ class SupabaseKanbanRepository
     List<GeneratedTaskDraft> tasks, {
     required String requestId,
     required String expectedVersion,
-  }) => _guard(() async {
+  }) => _summaryWrite(() async {
     await _client.rpc(
       'replace_generated_task_list',
       params: {
@@ -275,7 +339,7 @@ class SupabaseKanbanRepository
     String boardId,
     List<GeneratedTaskDraft> tasks, {
     String? requestId,
-  }) => _guard(() async {
+  }) => _summaryWrite(() async {
     if (tasks.isEmpty) return;
     await _client.rpc(
       tasks.any((task) => task.milestone != null)
@@ -294,7 +358,7 @@ class SupabaseKanbanRepository
     KanbanTask task, {
     required String requestId,
     List<String>? tagIds,
-  }) => _guard(() async {
+  }) => _summaryWrite(() async {
     final previousTags = task.tags.map((tag) => tag.id).toSet();
     final selectedTags = tagIds?.toSet() ?? previousTags;
     final result =
@@ -396,7 +460,7 @@ class SupabaseKanbanRepository
     String operation,
     String requestId,
     Map<String, dynamic> payload,
-  ) => _guard(() async {
+  ) => _summaryWrite(() async {
     final result =
         await _client.rpc(
               'save_skilltrack_task_action',
@@ -417,7 +481,7 @@ class SupabaseKanbanRepository
   });
 
   @override
-  Future<void> deleteTask(String taskId) => _guard(() async {
+  Future<void> deleteTask(String taskId) => _summaryWrite(() async {
     await _client.from('kanban_tasks').delete().eq('id', taskId);
     unawaited(retryAttachmentCleanup());
   });

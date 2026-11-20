@@ -1,4 +1,7 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
+import '../../../app/widgets/app_snack_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 
 import '../../../app/widgets/app_content.dart';
 import '../../../core/errors/app_exception.dart';
@@ -62,6 +65,30 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
         ) !=
         null;
     _tagIds = task?.tags.map((tag) => tag.id).toSet() ?? {};
+  }
+
+  bool get _dirty {
+    final original = widget.task;
+    final due = original?.deadline;
+    final wall = due == null ? null : DateFormatter.malaysiaTime(due);
+    return _title.text.trim() != (original?.title ?? '').trim() ||
+        _description.text.trim() != (original?.description ?? '').trim() ||
+        _status != (original?.status ?? KanbanStatus.todo) ||
+        _priority != (original?.priority ?? TaskPriority.medium) ||
+        _milestoneId != original?.milestoneId ||
+        !DateUtils.isSameDay(_deadline, wall) ||
+        (_deadline != null &&
+            (_hasTime != (original?.hasDeadlineTime ?? false) ||
+                (_hasTime &&
+                    wall != null &&
+                    TimeOfDay.fromDateTime(_deadline!) !=
+                        TimeOfDay.fromDateTime(wall)))) ||
+        !setEquals(
+          _tagIds,
+          original?.tags.map((t) => t.id).toSet() ?? <String>{},
+        ) ||
+        _checklist.isNotEmpty ||
+        _checklistInput.text.trim().isNotEmpty;
   }
 
   @override
@@ -160,12 +187,10 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       );
       if (created != null && mounted) {
         setState(() => _milestoneId = created.id);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Milestone saved. It stays saved if you cancel this task.',
-            ),
-          ),
+        showAppSnackBar(
+          context,
+          'Milestone saved. It stays saved if you cancel this task.',
+          tone: SnackTone.success,
         );
       }
     } finally {
@@ -214,9 +239,7 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       final created = await showTaskTagEditor(context, widget.viewModel);
       if (created != null && mounted) {
         setState(() => _tagIds.add(created.id));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Tag created')));
+        showAppSnackBar(context, 'Tag created', tone: SnackTone.success);
       }
     } finally {
       if (mounted) setState(() => _isShowingDialog = false);
@@ -520,14 +543,12 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
           borderRadius: const BorderRadius.vertical(
             bottom: Radius.circular(18),
           ),
-          onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                widget.task == null
-                    ? 'Add attachments after creating the task.'
-                    : 'Add attachments from task details.',
-              ),
-            ),
+          onTap: () => showAppSnackBar(
+            context,
+            widget.task == null
+                ? 'Add attachments after creating the task.'
+                : 'Add attachments from task details.',
+            tone: SnackTone.info,
           ),
           child: const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -629,6 +650,7 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
                           widget.task!;
                       return ChecklistSection(
                         task: current,
+                        input: _checklistInput,
                         viewModel: widget.viewModel,
                       );
                     },
@@ -650,181 +672,200 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isNew = widget.task == null;
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Back',
-          onPressed: () => AppRouter.back(context),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Task options',
-            onSelected: (value) {
-              if (value == 'clear-time' && !widget.viewModel.isSaving) {
-                setState(() {
-                  _hasTime = false;
-                  _deadlineError = null;
-                });
-              }
-              if (value == 'reset') {
-                setState(() {
-                  _title.clear();
-                  _description.clear();
-                  _status = KanbanStatus.todo;
-                  _priority = TaskPriority.medium;
-                  _deadline = null;
-                  _hasTime = false;
-                  _deadlineError = null;
-                  _tagIds.clear();
-                  _checklist.clear();
-                  _checked.clear();
-                  _checklistInput.clear();
-                });
-              }
-            },
-            itemBuilder: (_) => [
-              if (_deadline != null && _hasTime)
-                const PopupMenuItem(
-                  value: 'clear-time',
-                  child: Text('Remove deadline time'),
-                ),
-              const PopupMenuItem(value: 'reset', child: Text('Clear form')),
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (_, _) => UnsavedChangesGuard(
+        changes: Listenable.merge([_title, _description, _checklistInput]),
+        dirty: () => _dirty,
+        blocked: () =>
+            widget.viewModel.isSaving || widget.viewModel.isCreatingMilestone,
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Back',
+              onPressed: () => UnsavedChangesGuard.back(context),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            actions: [
+              PopupMenuButton<String>(
+                tooltip: 'Task options',
+                onSelected: (value) {
+                  if (value == 'clear-time' && !widget.viewModel.isSaving) {
+                    setState(() {
+                      _hasTime = false;
+                      _deadlineError = null;
+                    });
+                  }
+                  if (value == 'reset') {
+                    setState(() {
+                      _title.clear();
+                      _description.clear();
+                      _status = KanbanStatus.todo;
+                      _priority = TaskPriority.medium;
+                      _deadline = null;
+                      _hasTime = false;
+                      _deadlineError = null;
+                      _tagIds.clear();
+                      _checklist.clear();
+                      _checked.clear();
+                      _checklistInput.clear();
+                    });
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (_deadline != null && _hasTime)
+                    const PopupMenuItem(
+                      value: 'clear-time',
+                      child: Text('Remove deadline time'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'reset',
+                    child: Text('Clear form'),
+                  ),
+                ],
+              ),
             ],
           ),
-        ],
-      ),
-      body: AppContent(
-        child: Form(
-          key: _formKey,
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isNew ? 'Add New Task' : 'Edit Task',
-                    style: theme.textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    isNew
-                        ? 'Plan the next step in your learning journey.'
-                        : 'Update your learning task.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  _statusSelector(theme),
-                  const SizedBox(height: 22),
-                  _deadlineRow(theme),
-                  const SizedBox(height: 22),
-                  _milestoneSelector(),
-                  const SizedBox(height: 16),
-                  _tagRow(theme),
-                  const SizedBox(height: 18),
-                  _inputCard(theme),
-                  const SizedBox(height: 22),
-                  Center(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () =>
-                          setState(() => _moreOptions = !_moreOptions),
-                      icon: Icon(
-                        _moreOptions ? Icons.expand_less : Icons.expand_more,
+          body: AppContent(
+            child: Form(
+              key: _formKey,
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isNew ? 'Add New Task' : 'Edit Task',
+                        style: theme.textTheme.headlineLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
-                      label: const Text('More Options'),
-                    ),
+                      const SizedBox(height: 6),
+                      Text(
+                        isNew
+                            ? 'Plan the next step in your learning journey.'
+                            : 'Update your learning task.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      _statusSelector(theme),
+                      const SizedBox(height: 22),
+                      _deadlineRow(theme),
+                      const SizedBox(height: 22),
+                      _milestoneSelector(),
+                      const SizedBox(height: 16),
+                      _tagRow(theme),
+                      const SizedBox(height: 18),
+                      _inputCard(theme),
+                      const SizedBox(height: 22),
+                      Center(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () =>
+                              setState(() => _moreOptions = !_moreOptions),
+                          icon: Icon(
+                            _moreOptions
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                          ),
+                          label: const Text('More Options'),
+                        ),
+                      ),
+                      _moreOptionsSection(theme),
+                    ],
                   ),
-                  _moreOptionsSection(theme),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isNew && widget.viewModel.boardId == null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    'Create a project board to save tasks.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              ListenableBuilder(
-                listenable: widget.viewModel,
-                builder: (context, child) {
-                  final error = _deadlineError ?? widget.viewModel.errorMessage;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              error,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.error,
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isNew && widget.viewModel.boardId == null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Create a project board to save tasks.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ListenableBuilder(
+                    listenable: widget.viewModel,
+                    builder: (context, child) {
+                      final error =
+                          _deadlineError ?? widget.viewModel.errorMessage;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  error,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.error,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                      SizedBox(
-                        height: 56,
-                        child: FilledButton(
-                          key: const Key('save-task-button'),
-                          onPressed:
-                              _isLeaving ||
-                                  widget.viewModel.isSaving ||
-                                  (isNew && widget.viewModel.boardId == null)
-                              ? null
-                              : _submit,
-                          style: FilledButton.styleFrom(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
+                          SizedBox(
+                            height: 56,
+                            child: FilledButton(
+                              key: const Key('save-task-button'),
+                              onPressed:
+                                  _isLeaving ||
+                                      widget.viewModel.isSaving ||
+                                      (isNew &&
+                                          widget.viewModel.boardId == null)
+                                  ? null
+                                  : _submit,
+                              style: FilledButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              child: widget.viewModel.isSaving
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(isNew ? 'Creating…' : 'Saving…'),
+                                      ],
+                                    )
+                                  : Text(
+                                      isNew ? 'Create Task' : 'Save Changes',
+                                    ),
                             ),
                           ),
-                          child: widget.viewModel.isSaving
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(isNew ? 'Creating…' : 'Saving…'),
-                                  ],
-                                )
-                              : Text(isNew ? 'Create Task' : 'Save Changes'),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -874,8 +915,10 @@ class _CreateMilestoneDialogState extends State<_CreateMilestoneDialog> {
     listenable: widget.viewModel,
     builder: (context, child) {
       final pending = widget.viewModel.isCreatingMilestone;
-      return PopScope(
-        canPop: !pending,
+      return UnsavedChangesGuard(
+        changes: _name,
+        dirty: () => _name.text.trim().isNotEmpty,
+        blocked: () => widget.viewModel.isCreatingMilestone,
         child: AlertDialog(
           title: const Text('Create milestone'),
           content: SingleChildScrollView(
@@ -923,7 +966,9 @@ class _CreateMilestoneDialogState extends State<_CreateMilestoneDialog> {
           ),
           actions: [
             TextButton(
-              onPressed: pending ? null : () => AppRouter.back(context),
+              onPressed: pending
+                  ? null
+                  : () => UnsavedChangesGuard.back(context),
               child: const Text('Cancel'),
             ),
             FilledButton(

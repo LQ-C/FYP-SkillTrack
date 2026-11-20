@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -7,6 +8,7 @@ import '../models/generated_task_draft.dart';
 import '../models/task_generation_request.dart';
 
 abstract interface class GeneratedTaskPreviewState implements Listenable {
+  bool get hasEditedPreview;
   TaskGenerationMode get generationMode;
   List<GeneratedTaskDraft> get pendingGeneratedTasks;
   List<GeneratedMilestoneDraft> get availableGeneratedMilestones;
@@ -28,6 +30,24 @@ abstract interface class GeneratedTaskPreviewState implements Listenable {
 /// Shared local editing rules for both initial and additional-task previews.
 mixin GeneratedTaskPreviewEditor on ChangeNotifier
     implements GeneratedTaskPreviewState {
+  String? _previewBaseline;
+
+  String get _previewValues => jsonEncode(
+    pendingGeneratedTasks.map((task) => task.toRevisionJson()).toList(),
+  );
+  @override
+  bool get hasEditedPreview =>
+      _previewBaseline != null && _previewBaseline != _previewValues;
+
+  @protected
+  void rememberGeneratedPreview() => _previewBaseline = _previewValues;
+
+  @override
+  void dispose() {
+    _previewBaseline = null;
+    super.dispose();
+  }
+
   Iterable<String> get savedTaskTitles => const [];
   Iterable<GeneratedMilestoneDraft> get existingGeneratedMilestones => const [];
 

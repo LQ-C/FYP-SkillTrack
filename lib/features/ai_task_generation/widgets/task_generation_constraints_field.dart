@@ -1,3 +1,4 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/router/app_router.dart';
@@ -67,27 +68,34 @@ class _TaskGenerationConstraintsDialogState
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Generate More Tasks'),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: TaskGenerationConstraintsField(
-          controller: _controller,
-          readOnly: _submitted,
+  Widget build(BuildContext context) => UnsavedChangesGuard(
+    changes: _controller,
+    dirty: () => _controller.text.trim() != widget.initialConstraints.trim(),
+    blocked: () => _submitted,
+    child: AlertDialog(
+      title: const Text('Generate More Tasks'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: TaskGenerationConstraintsField(
+            controller: _controller,
+            readOnly: _submitted,
+          ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _submitted
+              ? null
+              : () => UnsavedChangesGuard.back(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('generate-additional-tasks-button'),
+          onPressed: _submitted ? null : _generate,
+          child: const Text('Generate'),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: _submitted ? null : () => AppRouter.back(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        key: const Key('generate-additional-tasks-button'),
-        onPressed: _submitted ? null : _generate,
-        child: const Text('Generate'),
-      ),
-    ],
   );
 }

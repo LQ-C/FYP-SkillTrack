@@ -179,6 +179,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
         return null;
       }
       _pending = List.unmodifiable(GeneratedTaskDraft.grouped(fresh));
+      rememberGeneratedPreview();
       _pendingConstraints = requestConstraints;
       _generationStartDate = start;
       _generationEndDate = end;

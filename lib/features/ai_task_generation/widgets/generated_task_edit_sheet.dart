@@ -1,4 +1,6 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../../../app/router/app_router.dart';
 import '../../../core/utils/date_formatter.dart';
@@ -16,6 +18,7 @@ Future<GeneratedTaskDraft?> showGeneratedTaskEditSheet(
 }) => showModalBottomSheet<GeneratedTaskDraft>(
   context: context,
   isScrollControlled: true,
+  enableDrag: false,
   useSafeArea: true,
   builder: (_) => _GeneratedTaskEditSheet(
     task: task,
@@ -56,6 +59,7 @@ class _GeneratedTaskEditSheetState extends State<_GeneratedTaskEditSheet> {
   late String _priority;
   GeneratedMilestoneDraft? _milestone;
   late DateTime _deadline;
+  late final DateTime _initialDeadline;
   String? _checklistError;
   bool _isPickingDate = false;
   bool _isLeaving = false;
@@ -75,6 +79,7 @@ class _GeneratedTaskEditSheetState extends State<_GeneratedTaskEditSheet> {
         : current.isAfter(end)
         ? end
         : current;
+    _initialDeadline = _deadline;
     _items.addAll(
       widget.task.checklist.map((item) => TextEditingController(text: item)),
     );
@@ -172,184 +177,201 @@ class _GeneratedTaskEditSheetState extends State<_GeneratedTaskEditSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: FractionallySizedBox(
-        heightFactor: .85,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Edit generated task',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      color: theme.colorScheme.onSurfaceVariant,
-                      onPressed: () => AppRouter.back(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                  children: [
-                    TextFormField(
-                      key: const Key('generated-edit-title'),
-                      controller: _title,
-                      maxLength: 150,
-                      decoration: const InputDecoration(labelText: 'Title'),
-                      validator: (value) => (value?.trim().isEmpty ?? true)
-                          ? 'Enter a title.'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      key: const Key('generated-edit-description'),
-                      controller: _description,
-                      maxLength: 1000,
-                      minLines: 2,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                      ),
-                      validator: (value) => (value?.trim().isEmpty ?? true)
-                          ? 'Enter a description.'
-                          : null,
-                    ),
-                    const SizedBox(height: 16),
-                    if (widget.milestones.isNotEmpty) ...[
-                      DropdownButtonFormField<String>(
-                        key: const Key('generated-edit-milestone'),
-                        initialValue: _milestone?.localId ?? '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Milestone',
+    final task = widget.task;
+    return UnsavedChangesGuard(
+      changes: Listenable.merge([_title, _description, _newItem, ..._items]),
+      dirty: () =>
+          _title.text.trim() != task.title.trim() ||
+          _description.text.trim() != task.description.trim() ||
+          _priority != task.priority ||
+          _milestone?.localId != task.milestone?.localId ||
+          !DateUtils.isSameDay(_deadline, _initialDeadline) ||
+          _newItem.text.trim().isNotEmpty ||
+          !listEquals(
+            _items.map((item) => item.text.trim()).toList(),
+            task.checklist.map((item) => item.trim()).toList(),
+          ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: .85,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Edit generated task',
+                          style: theme.textTheme.titleLarge,
                         ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('No milestone'),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        color: theme.colorScheme.onSurfaceVariant,
+                        onPressed: () => UnsavedChangesGuard.back(context),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                    children: [
+                      TextFormField(
+                        key: const Key('generated-edit-title'),
+                        controller: _title,
+                        maxLength: 150,
+                        decoration: const InputDecoration(labelText: 'Title'),
+                        validator: (value) => (value?.trim().isEmpty ?? true)
+                            ? 'Enter a title.'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        key: const Key('generated-edit-description'),
+                        controller: _description,
+                        maxLength: 1000,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                        ),
+                        validator: (value) => (value?.trim().isEmpty ?? true)
+                            ? 'Enter a description.'
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                      if (widget.milestones.isNotEmpty) ...[
+                        DropdownButtonFormField<String>(
+                          key: const Key('generated-edit-milestone'),
+                          initialValue: _milestone?.localId ?? '',
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Milestone',
                           ),
-                          for (final milestone in widget.milestones)
-                            DropdownMenuItem(
-                              value: milestone.localId,
-                              child: Text(
-                                milestone.title,
-                                overflow: TextOverflow.ellipsis,
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('No milestone'),
+                            ),
+                            for (final milestone in widget.milestones)
+                              DropdownMenuItem(
+                                value: milestone.localId,
+                                child: Text(
+                                  milestone.title,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
+                          ],
+                          onChanged: (id) => setState(
+                            () => _milestone = widget.milestones
+                                .where((m) => m.localId == id)
+                                .firstOrNull,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      Text('Priority', style: theme.textTheme.titleSmall),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final priority in TaskPriority.values)
+                            ChoiceChip(
+                              label: Text(priority.label),
+                              selected: _priority == priority.name,
+                              onSelected: (_) =>
+                                  setState(() => _priority = priority.name),
                             ),
                         ],
-                        onChanged: (id) => setState(
-                          () => _milestone = widget.milestones
-                              .where((m) => m.localId == id)
-                              .firstOrNull,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        key: const Key('generated-edit-deadline'),
+                        onPressed: _isPickingDate ? null : _pickDate,
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        label: Text(
+                          'Deadline: ${DateFormatter.calendarDate(_deadline)}',
                         ),
                       ),
                       const SizedBox(height: 16),
+                      Text('Checklist', style: theme.textTheme.titleSmall),
+                      for (var index = 0; index < _items.length; index++)
+                        Row(
+                          key: ObjectKey(_items[index]),
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _items[index],
+                                maxLength: 150,
+                                decoration: InputDecoration(
+                                  labelText: 'Item ${index + 1}',
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove checklist item',
+                              color: theme.colorScheme.error,
+                              onPressed: () => setState(
+                                () => _removedItems.add(_items.removeAt(index)),
+                              ),
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
+                        ),
+                      if (_items.length < 5)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const Key('generated-new-checklist-item'),
+                                controller: _newItem,
+                                maxLength: 150,
+                                decoration: const InputDecoration(
+                                  labelText: 'New checklist item',
+                                ),
+                                onSubmitted: (_) => _addItem(),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Add checklist item',
+                              color: theme.colorScheme.primary,
+                              onPressed: _addItem,
+                              icon: const Icon(Icons.add),
+                            ),
+                          ],
+                        ),
+                      if (_checklistError != null)
+                        Text(
+                          _checklistError!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
                     ],
-                    Text('Priority', style: theme.textTheme.titleSmall),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final priority in TaskPriority.values)
-                          ChoiceChip(
-                            label: Text(priority.label),
-                            selected: _priority == priority.name,
-                            onSelected: (_) =>
-                                setState(() => _priority = priority.name),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const Key('generated-edit-deadline'),
-                      onPressed: _isPickingDate ? null : _pickDate,
-                      icon: const Icon(Icons.calendar_today_outlined),
-                      label: Text(
-                        'Deadline: ${DateFormatter.calendarDate(_deadline)}',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text('Checklist', style: theme.textTheme.titleSmall),
-                    for (var index = 0; index < _items.length; index++)
-                      Row(
-                        key: ObjectKey(_items[index]),
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _items[index],
-                              maxLength: 150,
-                              decoration: InputDecoration(
-                                labelText: 'Item ${index + 1}',
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Remove checklist item',
-                            color: theme.colorScheme.error,
-                            onPressed: () => setState(
-                              () => _removedItems.add(_items.removeAt(index)),
-                            ),
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                    if (_items.length < 5)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const Key('generated-new-checklist-item'),
-                              controller: _newItem,
-                              maxLength: 150,
-                              decoration: const InputDecoration(
-                                labelText: 'New checklist item',
-                              ),
-                              onSubmitted: (_) => _addItem(),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Add checklist item',
-                            color: theme.colorScheme.primary,
-                            onPressed: _addItem,
-                            icon: const Icon(Icons.add),
-                          ),
-                        ],
-                      ),
-                    if (_checklistError != null)
-                      Text(
-                        _checklistError!,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton(
-                      key: const Key('save-generated-edit'),
-                      onPressed: _save,
-                      child: const Text('Save changes'),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('save-generated-edit'),
+                        onPressed: _save,
+                        child: const Text('Save changes'),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

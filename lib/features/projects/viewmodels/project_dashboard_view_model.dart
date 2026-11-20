@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/errors/app_exception.dart';
 import '../models/project_with_progress.dart';
 import '../repositories/project_repository.dart';
+import '../repositories/project_summary_changes.dart';
 
 class ProjectDashboardViewModel extends ChangeNotifier {
   ProjectDashboardViewModel(
@@ -14,6 +15,16 @@ class ProjectDashboardViewModel extends ChangeNotifier {
     this.requestTimeout = const Duration(seconds: 20),
   }) {
     _owner = _repository.currentUserId;
+    if (_repository is ProjectSummarySource) {
+      _changes = (_repository as ProjectSummarySource).projectChanges.listen((
+        user,
+      ) {
+        if (_disposed || user != _owner || !_sameUser || _isMutating) return;
+        // Supersede a snapshot started before this committed write.
+        _listPending = null;
+        unawaited(load());
+      });
+    }
     if (_repository is ProjectSessionSource) {
       _session = (_repository as ProjectSessionSource).userChanges.listen((
         user,
@@ -25,6 +36,7 @@ class ProjectDashboardViewModel extends ChangeNotifier {
     }
   }
   final Duration requestTimeout;
+  StreamSubscription<String>? _changes;
   StreamSubscription<String?>? _session;
   String? _owner;
   int _listVersion = 0, _progressVersion = 0;
@@ -263,9 +275,8 @@ class ProjectDashboardViewModel extends ChangeNotifier {
     }
   }
 
-  Future<bool> markCompleted(ProjectWithProgress item) => _mutate(() async {
-    await _repository.updateProject(item.project.copyWith(status: 'completed'));
-  });
+  Future<bool> restore(String id) =>
+      _mutate(() => _repository.restoreProject(id));
   Future<bool> archive(String id) =>
       _mutate(() => _repository.archiveProject(id));
   Future<bool> delete(String id) =>
@@ -288,6 +299,7 @@ class ProjectDashboardViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _changes?.cancel();
     _session?.cancel();
     _listVersion++;
     _progressVersion++;

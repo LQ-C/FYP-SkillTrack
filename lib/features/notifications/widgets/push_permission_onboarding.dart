@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import '../../../app/router/navigation_observers.dart';
 import '../../../core/constants/app_constants.dart';
 import 'dart:async';
@@ -92,9 +93,11 @@ class _PushPermissionOnboardingState extends State<PushPermissionOnboarding>
       if (mounted &&
           controller.errorMessage != null &&
           controller.isOfferCurrent(offer)) {
-        ScaffoldMessenger.of(
+        showAppSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text(controller.errorMessage!)));
+          controller.errorMessage!,
+          tone: SnackTone.error,
+        );
       }
     } else {
       controller.dismissOffer(offer);

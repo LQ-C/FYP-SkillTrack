@@ -1,3 +1,5 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
+import '../../../app/widgets/app_snack_bar.dart';
 import '../../ai_task_generation/models/task_generation_request.dart';
 import 'dart:async';
 
@@ -633,30 +635,28 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      if (feedback != null) {
-        final undo =
-            feedback == 'Task archived' ||
-            feedback == 'Task marked as completed' ||
-            feedback == 'Task moved' ||
-            feedback == 'Task reopened' ||
-            feedback == 'Board archived';
-        messenger.showSnackBar(
-          SnackBar(
-            content: Semantics(liveRegion: true, child: Text(feedback)),
-            action: undo
-                ? SnackBarAction(
-                    label: 'Undo',
-                    onPressed: feedback == 'Board archived'
-                        ? widget.viewModel.restoreArchivedBoard
-                        : widget.viewModel.undoLastAction,
-                  )
-                : null,
-          ),
+      final model = widget.viewModel;
+      if (feedback != null && feedback == model.feedbackMessage) {
+        final undo = model.undoForFeedback(feedback);
+        showAppSnackBar(
+          context,
+          feedback,
+          tone: SnackTone.success,
+          actionGroup: undo != null || feedback == 'Board restored'
+              ? model
+              : null,
+          action: undo == null
+              ? null
+              : SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () {
+                    if (mounted) undo();
+                  },
+                ),
         );
-        widget.viewModel.clearFeedbackMessage();
-      } else if (error != null) {
-        messenger.showSnackBar(SnackBar(content: Text(error)));
+        model.clearFeedbackMessage();
+      } else if (error != null && error == model.errorMessage) {
+        showAppSnackBar(context, error, tone: SnackTone.error);
         widget.viewModel.clearError();
       }
     });
@@ -749,9 +749,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
         if (savedConstraints == null) {
           final message = append.errorMessage;
           if (message != null) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(message)));
+            showAppSnackBar(context, message, tone: SnackTone.error);
           }
           return;
         }
@@ -762,30 +760,35 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
           replacementFeedback = await showDialog<String>(
             context: context,
             builder: (dialogContext) => StatefulBuilder(
-              builder: (context, setDialogState) => AlertDialog(
-                title: const Text('Regenerate Task List'),
-                content: TextField(
-                  controller: input,
-                  maxLength: 1000,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Required follow-up feedback',
+              builder: (context, setDialogState) => UnsavedChangesGuard(
+                dirty: () => input.text.trim().isNotEmpty,
+                child: AlertDialog(
+                  title: const Text('Regenerate Task List'),
+                  content: TextField(
+                    controller: input,
+                    maxLength: 1000,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Required follow-up feedback',
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
                   ),
-                  onChanged: (_) => setDialogState(() {}),
+                  actions: [
+                    TextButton(
+                      onPressed: () => UnsavedChangesGuard.back(dialogContext),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: input.text.trim().isEmpty
+                          ? null
+                          : () => AppRouter.back(
+                              dialogContext,
+                              input.text.trim(),
+                            ),
+                      child: const Text('Generate'),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => AppRouter.back(dialogContext),
-                    child: const Text('Cancel'),
-                  ),
-                  TextButton(
-                    onPressed: input.text.trim().isEmpty
-                        ? null
-                        : () =>
-                              AppRouter.back(dialogContext, input.text.trim()),
-                    child: const Text('Generate'),
-                  ),
-                ],
               ),
             ),
           );
@@ -843,9 +846,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
         if (drafts == null) {
           final message = append.errorMessage;
           if (message != null) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(message)));
+            showAppSnackBar(context, message, tone: SnackTone.error);
           }
           return;
         }
@@ -856,9 +857,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
       if (!mounted) return;
       final feedback = append.feedbackMessage;
       if (feedback != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(feedback)));
+        showAppSnackBar(context, feedback, tone: SnackTone.success);
         append.clearFeedback();
       }
     } finally {

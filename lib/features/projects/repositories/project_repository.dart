@@ -36,6 +36,7 @@ abstract class ProjectRepository {
     List<GeneratedTaskDraft>? generatedTasks,
   });
   Future<LearningProject> updateProject(LearningProject project);
+  Future<void> restoreProject(String projectId);
   Future<void> archiveProject(String projectId);
   Future<void> deleteProject(String projectId);
   Future<String?> getProjectBoard(String projectId);

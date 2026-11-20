@@ -35,7 +35,6 @@ class _NotificationRouteState extends State<NotificationRoute> {
     initialNotificationId: widget.notificationId,
     badgeController: widget.router.badgeController!,
     showBottomNavigation: false,
-    onOpenProjectDashboard: () =>
-        Navigator.of(context).popUntil((r) => r.isFirst),
+    onOpenProjectDashboard: () => AppRouter.projectDashboard(context),
   );
 }

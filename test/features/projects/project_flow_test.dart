@@ -1,3 +1,4 @@
+import 'package:skilltrack/app/widgets/unsaved_changes_guard.dart';
 import 'package:skilltrack/features/projects/models/project_with_progress.dart';
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
@@ -16,6 +17,15 @@ import 'package:skilltrack/features/ai_task_generation/repositories/ai_task_gene
 
 import '../kanban/fake_repository.dart';
 import 'fake_project_repository.dart';
+
+Future<void> reviewReadyPlan(WidgetTester tester) async {
+  final review = find.text('Review plan');
+  if (review.evaluate().isNotEmpty) {
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+  }
+}
 
 void main() {
   Future<void> showApp(
@@ -59,7 +69,7 @@ void main() {
     double scroll = 120,
   }) async {
     await tester.scrollUntilVisible(
-      find.byKey(Key(key)),
+      find.byKey(Key(key)).hitTestable(),
       scroll,
       scrollable: find
           .descendant(
@@ -95,6 +105,93 @@ void main() {
     }
     await showProjectAction(tester, 'generate-tasks-button');
   }
+
+  testWidgets(
+    'discarding an unsubmitted project clears only its local inputs',
+    (tester) async {
+      await showApp(tester, FakeProjectRepository());
+      final open = find.byKey(const Key('new-project-button'));
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const Key('project-name-field'));
+      await tester.enterText(field, 'Temporary project');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(open, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'account change removes an open discard dialog and private project inputs',
+    (tester) async {
+      final projects = FakeProjectRepository();
+      final tasks = _SessionTasks(projects);
+      final events = StreamController<Object?>.broadcast();
+      addTearDown(events.close);
+      await tester.pumpWidget(
+        SkillTrackApp(
+          projectRepository: projects,
+          kanbanRepository: tasks,
+          authEvents: events.stream,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('new-project-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('project-name-field')),
+        'Private draft',
+      );
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      projects.userId = 'other-user';
+      events.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(CreateProjectScreen), findsNothing);
+      expect(find.text('Discard changes?'), findsNothing);
+      await tester.tap(find.byKey(const Key('new-project-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Private draft'), findsNothing);
+    },
+  );
+
+  testWidgets('discard dialog fits narrow screens with large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 650);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => UnsavedChangesGuard.confirm(context),
+              child: const Text('Leave form'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Leave form'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep editing').hitTestable(), findsOneWidget);
+    expect(find.text('Discard').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('project navigation is exclusive until board lookup and return', (
     tester,
@@ -233,6 +330,7 @@ void main() {
       await tester.tap(generate);
       await tester.pumpAndSettle();
       expect(generation.calls, 1);
+      await reviewReadyPlan(tester);
       expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
       expect(find.text('2 generated tasks'), findsOneWidget);
       expect(find.text('Build widget'), findsOneWidget);
@@ -244,6 +342,7 @@ void main() {
       expect(find.text('No checklist generated'), findsOneWidget);
       expect(projects.stored, isEmpty);
       expect(kanban.generatedInsertCalls, 0);
+      await reviewReadyPlan(tester);
       await tester.tap(find.byKey(const Key('confirm-generated-tasks-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.length, 1);
@@ -262,49 +361,52 @@ void main() {
     },
   );
 
-  testWidgets('Cancel and system Back discard drafts but keep the form', (
-    tester,
-  ) async {
-    final projects = FakeProjectRepository();
-    final kanban = FakeKanbanRepository();
-    final generation = FakeTaskGenerationRepository();
-    await showApp(tester, projects, kanban: kanban, generation: generation);
-    await enterValidProjectForm(tester);
-    for (final useSystemBack in [false, true]) {
-      await tester.tap(find.byKey(const Key('generate-tasks-button')));
-      await tester.pumpAndSettle();
-      expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
-      if (useSystemBack) {
-        await tester.binding.handlePopRoute();
-      } else {
-        await tester.tap(
-          find.byKey(const Key('cancel-generated-tasks-button')),
+  testWidgets(
+    'Cancel discards and system Back retains drafts while keeping the form',
+    (tester) async {
+      final projects = FakeProjectRepository();
+      final kanban = FakeKanbanRepository();
+      final generation = FakeTaskGenerationRepository();
+      await showApp(tester, projects, kanban: kanban, generation: generation);
+      await enterValidProjectForm(tester);
+      for (final useSystemBack in [false, true]) {
+        await tester.tap(find.byKey(const Key('generate-tasks-button')));
+        await tester.pumpAndSettle();
+        await reviewReadyPlan(tester);
+        expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
+        if (useSystemBack) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(
+            find.byKey(const Key('cancel-generated-tasks-button')),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(GeneratedTaskPreviewScreen), findsNothing);
+        await showProjectAction(tester, 'project-name-field', scroll: -150);
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('project-name-field')))
+              .controller!
+              .text,
+          'Flutter study',
         );
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('project-description-field')),
+              )
+              .controller!
+              .text,
+          'Practice widgets',
+        );
+        expect(projects.stored, isEmpty);
+        expect(kanban.generatedInsertCalls, 0);
+        await showProjectAction(tester, 'generate-tasks-button');
       }
-      await tester.pumpAndSettle();
-      expect(find.byType(GeneratedTaskPreviewScreen), findsNothing);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('project-name-field')))
-            .controller!
-            .text,
-        'Flutter study',
-      );
-      expect(
-        tester
-            .widget<TextField>(
-              find.byKey(const Key('project-description-field')),
-            )
-            .controller!
-            .text,
-        'Practice widgets',
-      );
-      expect(projects.stored, isEmpty);
-      expect(kanban.generatedInsertCalls, 0);
-      await showProjectAction(tester, 'generate-tasks-button');
-    }
-    expect(generation.calls, 2);
-  });
+      expect(generation.calls, 2);
+    },
+  );
 
   testWidgets('loading blocks duplicate generation and project creation', (
     tester,
@@ -317,7 +419,10 @@ void main() {
     final generate = find.byKey(const Key('generate-tasks-button'));
     await tester.tap(generate);
     await tester.pump();
-    expect(find.text('Generating your task plan'), findsOneWidget);
+    expect(
+      find.byTooltip('Generating tasks. Return to your plan'),
+      findsOneWidget,
+    );
     expect(tester.widget<OutlinedButton>(generate).onPressed, isNull);
     expect(
       tester
@@ -337,6 +442,7 @@ void main() {
       ),
     ]);
     await tester.pumpAndSettle();
+    await reviewReadyPlan(tester);
     expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
     expect(generation.calls, 1);
   });
@@ -350,8 +456,10 @@ void main() {
     await enterValidProjectForm(tester);
     await tester.tap(find.byKey(const Key('generate-tasks-button')));
     await tester.pumpAndSettle();
+    await reviewReadyPlan(tester);
     await tester.tap(find.byKey(const Key('confirm-generated-tasks-button')));
     await tester.pumpAndSettle();
+    await reviewReadyPlan(tester);
     expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
     expect(find.text('Step 1'), findsOneWidget);
     expect(
@@ -360,6 +468,7 @@ void main() {
     );
     expect(projects.stored, isEmpty);
     projects.failBoardCreation = false;
+    await reviewReadyPlan(tester);
     await tester.tap(find.byKey(const Key('confirm-generated-tasks-button')));
     await tester.pumpAndSettle();
     expect(projects.stored, hasLength(1));
@@ -391,6 +500,7 @@ void main() {
     await tester.pumpAndSettle();
     await showProjectAction(tester, 'project-name-field');
     await tester.showKeyboard(find.byKey(const Key('project-name-field')));
+    await showProjectAction(tester, 'save-project-button');
     await showProjectAction(tester, 'save-project-button');
     await tester.tap(find.byKey(const Key('save-project-button')));
     await tester.pumpAndSettle();
@@ -498,6 +608,7 @@ void main() {
       expect(picker.firstDate, future);
       expect(picker.initialDate, future);
       await selectPickerDate(tester, future);
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.single.project.startDate, future);
@@ -545,6 +656,7 @@ void main() {
           findsOneWidget,
         );
       }
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.single.project.startDate, isNull);
@@ -672,6 +784,7 @@ void main() {
     await tester.tap(find.text('Create Project'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('project-name-field')), findsOneWidget);
+    await showProjectAction(tester, 'save-project-button');
     await tester.tap(find.byKey(const Key('save-project-button')));
     await tester.pumpAndSettle();
     expect(find.text('Project name is required.'), findsOneWidget);
@@ -704,6 +817,7 @@ void main() {
         find.byKey(const Key('project-name-field')),
         'Flutter',
       );
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.single.boardId, isNotNull);
@@ -800,6 +914,8 @@ void main() {
       );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
       expect(generation.calls, 0);
       Future<void> openPreview() async {
         final callsBefore = generation.calls;
@@ -829,6 +945,7 @@ void main() {
         submit(); // A second callback must not create a second request or pop a route.
         await tester.pumpAndSettle();
         expect(generation.calls, callsBefore + 1);
+        await reviewReadyPlan(tester);
         expect(find.byType(GeneratedTaskPreviewScreen), findsOneWidget);
         expect(find.text('Review Additional Tasks'), findsOneWidget);
         expect(find.text('Additional task'), findsOneWidget);
@@ -836,11 +953,13 @@ void main() {
       }
 
       await openPreview();
+      await reviewReadyPlan(tester);
       await tester.tap(find.byKey(const Key('cancel-generated-tasks-button')));
       await tester.pumpAndSettle();
       expect(kanban.stored, hasLength(1));
       expect(kanban.generatedInsertCalls, 0);
       await openPreview();
+      await reviewReadyPlan(tester);
       await tester.tap(find.byKey(const Key('confirm-generated-tasks-button')));
       await tester.pumpAndSettle();
       expect(kanban.stored, hasLength(2));
@@ -861,6 +980,7 @@ void main() {
     await showApp(tester, projects);
     await tester.tap(find.byTooltip('Project actions'));
     await tester.pumpAndSettle();
+    expect(find.text('Mark Completed'), findsNothing);
     await tester.tap(find.text('Archive Project'));
     await tester.pumpAndSettle();
     expect(projects.stored.single.project.status, 'archived');
@@ -870,6 +990,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Project actions'));
     await tester.pumpAndSettle();
+    expect(find.text('Restore Project'), findsOneWidget);
     await tester.tap(find.text('Delete Project'));
     await tester.pumpAndSettle();
     expect(find.text('Delete project?'), findsOneWidget);
@@ -910,12 +1031,14 @@ void main() {
 
       final field = find.byKey(const Key('task-generation-constraints-field'));
       await openEdit();
+      expect(find.text('Status'), findsNothing);
       expect(tester.widget<TextField>(field).controller!.text, 'Saved rules');
       await tester.ensureVisible(field);
       await tester.pumpAndSettle();
       await tester.enterText(field, '  Updated rules  ');
       tester.testTextInput.hide();
       await tester.pumpAndSettle();
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.single.project.constraints, 'Updated rules');
@@ -926,6 +1049,7 @@ void main() {
       await tester.enterText(field, '');
       tester.testTextInput.hide();
       await tester.pumpAndSettle();
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(projects.stored.single.project.constraints, isNull);
@@ -946,6 +1070,7 @@ void main() {
       tester.testTextInput.hide();
       await tester.enterText(find.byKey(const Key('project-name-field')), '');
       tester.testTextInput.hide();
+      await showProjectAction(tester, 'save-project-button');
       await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
@@ -970,6 +1095,7 @@ void main() {
       await showProjectAction(tester, 'generate-tasks-button');
       await tester.tap(find.byKey(const Key('generate-tasks-button')));
       await tester.pumpAndSettle();
+      await reviewReadyPlan(tester);
       await tester.tap(find.byKey(const Key('cancel-generated-tasks-button')));
       await tester.pumpAndSettle();
       expect(projects.stored, isEmpty);
@@ -979,6 +1105,7 @@ void main() {
       );
       projects.failBoardCreation = true;
       await showProjectAction(tester, 'save-project-button');
+      await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
       expect(
@@ -986,6 +1113,7 @@ void main() {
         'Keep these rules',
       );
       projects.failBoardCreation = false;
+      await showProjectAction(tester, 'save-project-button');
       await showProjectAction(tester, 'save-project-button');
       await tester.tap(find.byKey(const Key('save-project-button')));
       await tester.pumpAndSettle();
@@ -1189,4 +1317,11 @@ class _BoardLookupRepository extends FakeProjectRepository {
     loadCalls++;
     return super.getProjectsWithProgress();
   }
+}
+
+class _SessionTasks extends FakeKanbanRepository {
+  _SessionTasks(this.projects);
+  final FakeProjectRepository projects;
+  @override
+  String? get currentUserId => projects.currentUserId;
 }

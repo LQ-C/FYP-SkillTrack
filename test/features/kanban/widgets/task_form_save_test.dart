@@ -50,6 +50,57 @@ Future<KanbanViewModel> _showForm(
 }
 
 void main() {
+  testWidgets(
+    'dirty system Back keeps edits, then app-bar discard exits once',
+    (tester) async {
+      final model = await _showForm(tester, _SaveRepository());
+      final field = find.byKey(const Key('task-title-field'));
+      await tester.enterText(field, 'Unsaved title');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved title'), findsOneWidget);
+      final back = tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == 'Back',
+            ),
+          )
+          .onPressed!;
+      back();
+      back();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Board'), findsOneWidget);
+      model.dispose();
+    },
+  );
+
+  testWidgets('restoring the original title removes the exit warning', (
+    tester,
+  ) async {
+    final task = sampleTask('t', 'Original', KanbanStatus.todo);
+    final model = await _showForm(
+      tester,
+      _SaveRepository(tasks: [task]),
+      task: task,
+    );
+    final field = find.byKey(const Key('task-title-field'));
+    await tester.enterText(field, 'Changed');
+    await tester.enterText(field, ' Original ');
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Board'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    model.dispose();
+  });
+
   testWidgets('empty title validates without sending an insert', (
     tester,
   ) async {
@@ -78,6 +129,10 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       expect(repo.creates, 1);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(TaskFormSheet), findsOneWidget);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
       expect(find.text('Creating…'), findsOneWidget);
       repo.pending!.complete();
@@ -93,6 +148,10 @@ void main() {
       );
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
       expect(repo.stored, isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
       repo.failure = null;
       repo.pending = null;
       await tester.tap(button);

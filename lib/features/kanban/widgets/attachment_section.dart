@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import '../../educational_content/views/pdf_reader_screen.dart';
 import 'attachment_image_screen.dart';
 import 'package:file_picker/file_picker.dart';
@@ -53,28 +54,24 @@ class _AttachmentSectionState extends State<AttachmentSection> {
           null,
         );
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                uploaded
-                    ? 'Attachment uploaded.'
-                    : viewModel.errorMessage ??
-                          'Unable to upload attachment. Please retry.',
-              ),
-            ),
+          showAppSnackBar(
+            context,
+            uploaded
+                ? 'Attachment uploaded.'
+                : viewModel.errorMessage ??
+                      'Unable to upload attachment. Please retry.',
+            tone: uploaded ? SnackTone.success : SnackTone.error,
           );
         }
       } catch (error) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                AppException.messageFor(
-                  error,
-                  fallback: 'Unable to select this file.',
-                ),
-              ),
+          showAppSnackBar(
+            context,
+            AppException.messageFor(
+              error,
+              fallback: 'Unable to select this file.',
             ),
+            tone: SnackTone.error,
           );
         }
       }
@@ -118,8 +115,10 @@ class _AttachmentSectionState extends State<AttachmentSection> {
         }
       } catch (_) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Unable to open this attachment.')),
+          showAppSnackBar(
+            context,
+            'Unable to open this attachment.',
+            tone: SnackTone.error,
           );
         }
       }

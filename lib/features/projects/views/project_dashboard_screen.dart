@@ -1,3 +1,4 @@
+import '../../../app/widgets/app_snack_bar.dart';
 import 'package:skilltrack/app/widgets/notification_bell.dart';
 import 'package:flutter/material.dart';
 
@@ -62,9 +63,8 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
     super.dispose();
   }
 
-  void _snack(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {SnackTone tone = SnackTone.info}) =>
+      showAppSnackBar(context, message, tone: tone);
 
   Future<void> _openProject(ProjectWithProgress item) async {
     if (_actionsBusy) return;
@@ -78,7 +78,7 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
       }
       if (!mounted) return;
       if (boardId == null || boardId.trim().isEmpty) {
-        _snack('Board unavailable.');
+        _snack('Board unavailable.', tone: SnackTone.error);
         return;
       }
       await AppRouter.kanbanBoard(
@@ -107,7 +107,10 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
       if (created == null || !mounted) return;
       await _model.load();
       if (!mounted) return;
-      _snack(item == null ? 'Project created successfully' : 'Project updated');
+      _snack(
+        item == null ? 'Project created successfully' : 'Project updated',
+        tone: SnackTone.success,
+      );
     } finally {
       if (mounted) setState(() => _isOpeningForm = false);
     }
@@ -142,7 +145,12 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
       );
       if (confirmed != true || !mounted) return;
       final ok = await _model.delete(item.project.id);
-      if (mounted) _snack(ok ? 'Project deleted' : 'Unable to delete project');
+      if (mounted) {
+        _snack(
+          ok ? 'Project deleted' : 'Unable to delete project',
+          tone: ok ? SnackTone.success : SnackTone.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isShowingDeleteDialog = false);
     }
@@ -155,15 +163,21 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
         await _openProject(item);
       case 'edit':
         await _openForm(item);
-      case 'complete':
-        final ok = await _model.markCompleted(item);
+      case 'restore':
+        final ok = await _model.restore(item.project.id);
         if (mounted) {
-          _snack(ok ? 'Project completed' : 'Unable to update project');
+          _snack(
+            ok ? 'Project restored' : 'Unable to restore project',
+            tone: ok ? SnackTone.success : SnackTone.error,
+          );
         }
       case 'archive':
         final ok = await _model.archive(item.project.id);
         if (mounted) {
-          _snack(ok ? 'Project archived' : 'Unable to archive project');
+          _snack(
+            ok ? 'Project archived' : 'Unable to archive project',
+            tone: ok ? SnackTone.success : SnackTone.error,
+          );
         }
       case 'delete':
         await _delete(item);
@@ -243,10 +257,10 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
                         value: 'edit',
                         child: Text('Edit Project'),
                       ),
-                      if (project.status != 'completed')
+                      if (project.status == 'archived')
                         const PopupMenuItem(
-                          value: 'complete',
-                          child: Text('Mark Completed'),
+                          value: 'restore',
+                          child: Text('Restore Project'),
                         ),
                       if (project.status != 'archived')
                         const PopupMenuItem(
@@ -480,7 +494,14 @@ class _ProjectDashboardScreenState extends State<ProjectDashboardScreen> {
       return Scaffold(
         appBar: AppBar(
           title: const Text('My Projects'),
-          actions: const [NotificationBell()],
+          actions: [
+            IconButton(
+              tooltip: 'Task calendar',
+              onPressed: () => AppRouter.taskCalendar(context),
+              icon: const Icon(Icons.calendar_month_outlined),
+            ),
+            const NotificationBell(),
+          ],
         ),
         body: AppContent(
           child: !_model.isSignedIn

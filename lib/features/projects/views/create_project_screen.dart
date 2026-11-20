@@ -1,3 +1,6 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
+import '../../ai_task_generation/widgets/initial_generation_status.dart';
+import '../../ai_task_generation/view_models/initial_generation_coordinator.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/date_formatter.dart';
@@ -28,34 +31,84 @@ class CreateProjectScreen extends StatefulWidget {
 
 class _CreateProjectScreenState extends State<CreateProjectScreen> {
   late final CreateProjectViewModel _model;
+  InitialGenerationCoordinator? _coordinator;
+  bool _initialized = false;
   late final TextEditingController _name, _description, _constraints;
-  String _status = 'active';
   bool _previewOpen = false;
   bool _isPickingDate = false;
   bool _isLeaving = false;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _coordinator = widget.project == null
+        ? InitialGenerationScope.maybeOf(context)
+        : null;
+    if (_coordinator != null) _coordinator!.createOpen = true;
     final project = widget.project;
-    _model = CreateProjectViewModel(
-      widget.repository,
-      original: project,
-      generationRepository: widget.generationRepository,
+    _model =
+        _coordinator?.obtain() ??
+        CreateProjectViewModel(
+          widget.repository,
+          original: project,
+          generationRepository: widget.generationRepository,
+        );
+    _name = TextEditingController(text: project?.name ?? _model.draftName);
+    _description = TextEditingController(
+      text: project?.description ?? _model.draftDescription,
     );
-    _name = TextEditingController(text: project?.name);
-    _description = TextEditingController(text: project?.description);
-    _constraints = TextEditingController(text: project?.constraints);
-    _status = project?.status ?? 'active';
+    _constraints = TextEditingController(
+      text: project?.constraints ?? _model.draftConstraints,
+    );
+    _name.addListener(() => _model.draftName = _name.text);
+    _description.addListener(() => _model.draftDescription = _description.text);
+    _constraints.addListener(() => _model.draftConstraints = _constraints.text);
   }
 
   @override
   void dispose() {
-    _model.dispose();
+    if (_coordinator == null) {
+      _model.dispose();
+    } else {
+      _coordinator!.screenClosed(model: _model);
+    }
     _name.dispose();
     _description.dispose();
     _constraints.dispose();
     super.dispose();
+  }
+
+  Future<void> _discardPlan() async {
+    final c = _coordinator;
+    if (c == null || _model.isSaving || _model.hasPendingConfirmation) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard task plan?'),
+        content: const Text(
+          'This clears this local plan. A request already sent may continue processing at the provider. Plans are kept only while this app session is running.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep plan'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || !identical(c.model, _model)) return;
+    c.createOpen = false;
+    if (c.discard()) {
+      AppRouter.back(context);
+    } else {
+      c.createOpen = true;
+    }
   }
 
   Future<void> _pickDate(bool start) async {
@@ -215,7 +268,6 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     final result = await _model.submit(
       name: _name.text,
       description: _description.text,
-      status: _status,
       constraints: _constraints.text,
     );
     if (result != null && mounted) {
@@ -239,7 +291,7 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
         description: _description.text,
         constraints: _constraints.text,
       );
-      if (!mounted || drafts == null) return;
+      if (!mounted || drafts == null || _coordinator != null) return;
       final result = await AppRouter.generatedTaskPreview(context, _model);
       if (mounted && result != null) {
         setState(() => _isLeaving = true);
@@ -256,15 +308,32 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     final theme = Theme.of(context);
     return ListenableBuilder(
       listenable: _model,
-      builder: (context, child) => PopScope(
-        canPop: !_model.isGeneratingTasks,
+      builder: (context, child) => UnsavedChangesGuard(
+        changes: Listenable.merge([_name, _description, _constraints]),
+        blocked: () =>
+            _model.isSaving ||
+            (_coordinator == null && _model.isGeneratingTasks),
+        dirty: () =>
+            !_isLeaving &&
+            !(_coordinator != null && _model.hasGenerationAttempt) &&
+            _model.hasUnsavedFormChanges,
         child: Scaffold(
           appBar: AppBar(
+            actions: [
+              if (_coordinator != null && _model.hasGenerationAttempt)
+                IconButton(
+                  tooltip: 'Discard task plan',
+                  onPressed: _model.isSaving || _model.hasPendingConfirmation
+                      ? null
+                      : _discardPlan,
+                  icon: const Icon(Icons.close),
+                ),
+            ],
             leading: IconButton(
               tooltip: 'Back',
-              onPressed: _model.isGeneratingTasks
+              onPressed: _model.isGeneratingTasks && _coordinator == null
                   ? null
-                  : () => AppRouter.back(context),
+                  : () => UnsavedChangesGuard.back(context),
               icon: const Icon(Icons.arrow_back),
             ),
           ),
@@ -329,31 +398,6 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                       ),
                       _dateField('Start date', true),
                       _dateField('End date', false),
-                      if (editing) ...[
-                        const SizedBox(height: 16),
-                        DropdownButtonFormField<String>(
-                          initialValue: _status,
-                          decoration: const InputDecoration(
-                            labelText: 'Status',
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'active',
-                              child: Text('Active'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'completed',
-                              child: Text('Completed'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'archived',
-                              child: Text('Archived'),
-                            ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _status = value ?? _status),
-                        ),
-                      ],
                       ListenableBuilder(
                         listenable: _model,
                         builder: (context, child) => _model.errorMessage == null
@@ -368,6 +412,32 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                                 ),
                               ),
                       ),
+                      if (_coordinator != null) ...[
+                        const Text(
+                          'You can leave this screen while tasks generate. This plan stays in memory while the app is running.',
+                        ),
+                        if (_model.pendingGeneratedTasks.isNotEmpty)
+                          TextButton(
+                            onPressed: _previewOpen
+                                ? null
+                                : () async {
+                                    _previewOpen = true;
+                                    try {
+                                      final result =
+                                          await AppRouter.generatedTaskPreview(
+                                            context,
+                                            _model,
+                                          );
+                                      if (context.mounted && result != null) {
+                                        AppRouter.back(context, result);
+                                      }
+                                    } finally {
+                                      _previewOpen = false;
+                                    }
+                                  },
+                            child: const Text('Review plan'),
+                          ),
+                      ],
                       if (!editing) ...[
                         const SizedBox(height: 24),
                         ListenableBuilder(
@@ -435,7 +505,7 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                   ),
                 ),
               ),
-              if (_model.isGeneratingTasks) ...[
+              if (_model.isGeneratingTasks && _coordinator == null) ...[
                 const Positioned.fill(
                   child: ModalBarrier(
                     dismissible: false,

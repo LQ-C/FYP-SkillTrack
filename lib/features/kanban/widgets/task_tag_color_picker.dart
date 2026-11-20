@@ -1,3 +1,4 @@
+import '../../../app/widgets/unsaved_changes_guard.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/router/app_router.dart';
@@ -114,116 +115,129 @@ class _TagEditorDialogState extends State<_TagEditorDialog> {
       colorHex: _colorHex,
     );
     final custom = !predefinedTagColors.contains(_colorHex);
-    return AlertDialog(
-      title: Text(widget.tag == null ? 'Create Tag' : 'Edit Tag'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('tag-name-field'),
-                controller: _name,
-                autofocus: true,
-                onChanged: (_) => setState(() => _error = null),
-                decoration: const InputDecoration(labelText: 'Tag name'),
+    return UnsavedChangesGuard(
+      blocked: () => _saving,
+      dirty: () =>
+          _name.text.trim() != (widget.tag?.name ?? '').trim() ||
+          _colorHex !=
+              TaskTagColorUtils.normalize(
+                widget.tag?.colorHex ?? TaskTag.defaultColorHex,
               ),
-              const SizedBox(height: 16),
-              Text(
-                'Live preview',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 8),
-              TaskTagChip(tag: current),
-              const SizedBox(height: 18),
-              Text(
-                'Choose a color',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth < 260
-                      ? 3
-                      : constraints.maxWidth > 520
-                      ? 6
-                      : 4;
-                  final width =
-                      (constraints.maxWidth - (columns - 1) * 8) / columns;
-                  return Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (
-                        var index = 0;
-                        index < predefinedTagColors.length;
-                        index++
-                      )
-                        SizedBox(
-                          width: width,
-                          child: Center(
-                            child: _ColorSwatch(
-                              hex: predefinedTagColors[index],
-                              name: predefinedTagColorNames[index],
-                              selected: _colorHex == predefinedTagColors[index],
-                              onTap: () {
-                                setState(
-                                  () => _colorHex = predefinedTagColors[index],
-                                );
-                                SemanticsService.sendAnnouncement(
-                                  View.of(context),
-                                  '${predefinedTagColorNames[index]}, selected',
-                                  TextDirection.ltr,
-                                );
-                              },
+      child: AlertDialog(
+        title: Text(widget.tag == null ? 'Create Tag' : 'Edit Tag'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  key: const Key('tag-name-field'),
+                  controller: _name,
+                  autofocus: true,
+                  onChanged: (_) => setState(() => _error = null),
+                  decoration: const InputDecoration(labelText: 'Tag name'),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Live preview',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                TaskTagChip(tag: current),
+                const SizedBox(height: 18),
+                Text(
+                  'Choose a color',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth < 260
+                        ? 3
+                        : constraints.maxWidth > 520
+                        ? 6
+                        : 4;
+                    final width =
+                        (constraints.maxWidth - (columns - 1) * 8) / columns;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < predefinedTagColors.length;
+                          index++
+                        )
+                          SizedBox(
+                            width: width,
+                            child: Center(
+                              child: _ColorSwatch(
+                                hex: predefinedTagColors[index],
+                                name: predefinedTagColorNames[index],
+                                selected:
+                                    _colorHex == predefinedTagColors[index],
+                                onTap: () {
+                                  setState(
+                                    () =>
+                                        _colorHex = predefinedTagColors[index],
+                                  );
+                                  SemanticsService.sendAnnouncement(
+                                    View.of(context),
+                                    '${predefinedTagColorNames[index]}, selected',
+                                    TextDirection.ltr,
+                                  );
+                                },
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 14),
-              Tooltip(
-                message: 'Choose a custom tag color',
-                child: OutlinedButton.icon(
-                  key: const Key('custom-color-button'),
-                  onPressed: _isShowingCustomColor || _saving
-                      ? null
-                      : _customColor,
-                  icon: Icon(
-                    Icons.palette_outlined,
-                    color: TaskTagColorUtils.base(_colorHex),
-                  ),
-                  label: Text(
-                    custom ? 'Custom Color · $_colorHex' : 'Custom Color',
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                Tooltip(
+                  message: 'Choose a custom tag color',
+                  child: OutlinedButton.icon(
+                    key: const Key('custom-color-button'),
+                    onPressed: _isShowingCustomColor || _saving
+                        ? null
+                        : _customColor,
+                    icon: Icon(
+                      Icons.palette_outlined,
+                      color: TaskTagColorUtils.base(_colorHex),
+                    ),
+                    label: Text(
+                      custom ? 'Custom Color · $_colorHex' : 'Custom Color',
+                    ),
                   ),
                 ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => UnsavedChangesGuard.back(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('save-tag-button'),
+            onPressed: _saving ? null : _save,
+            child: Text(widget.tag == null ? 'Create Tag' : 'Save Tag'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => AppRouter.back(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('save-tag-button'),
-          onPressed: _saving ? null : _save,
-          child: Text(widget.tag == null ? 'Create Tag' : 'Save Tag'),
-        ),
-      ],
     );
   }
 }
@@ -339,93 +353,96 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
   @override
   Widget build(BuildContext context) {
     final valid = TaskTag.normalizeHex(_hex.text);
-    return AlertDialog(
-      title: const Text('Custom Color'),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = Size(constraints.maxWidth, 172);
-                  return GestureDetector(
-                    key: const Key('saturation-value-picker'),
-                    onTapDown: (details) =>
-                        _setSaturationValue(details.localPosition, size),
-                    onPanUpdate: (details) =>
-                        _setSaturationValue(details.localPosition, size),
-                    child: SizedBox(
-                      height: size.height,
-                      width: size.width,
-                      child: CustomPaint(
-                        painter: _SaturationValuePainter(_hsv),
+    return UnsavedChangesGuard(
+      dirty: () => (valid ?? _hex.text.trim()) != widget.initialHex,
+      child: AlertDialog(
+        title: const Text('Custom Color'),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = Size(constraints.maxWidth, 172);
+                    return GestureDetector(
+                      key: const Key('saturation-value-picker'),
+                      onTapDown: (details) =>
+                          _setSaturationValue(details.localPosition, size),
+                      onPanUpdate: (details) =>
+                          _setSaturationValue(details.localPosition, size),
+                      child: SizedBox(
+                        height: size.height,
+                        width: size.width,
+                        child: CustomPaint(
+                          painter: _SaturationValuePainter(_hsv),
+                        ),
                       ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                Text('Hue', style: Theme.of(context).textTheme.labelLarge),
+                Slider(
+                  key: const Key('tag-hue-slider'),
+                  value: _hsv.hue,
+                  min: 0,
+                  max: 360,
+                  onChanged: (value) => _setHsv(_hsv.withHue(value)),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Color preview',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  key: const Key('custom-color-preview'),
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: _hsv.toColor(),
+                    border: Border.all(
+                      color: TaskTagColorUtils.border(_hex.text),
+                      width: 2,
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              Text('Hue', style: Theme.of(context).textTheme.labelLarge),
-              Slider(
-                key: const Key('tag-hue-slider'),
-                value: _hsv.hue,
-                min: 0,
-                max: 360,
-                onChanged: (value) => _setHsv(_hsv.withHue(value)),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Color preview',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              Container(
-                key: const Key('custom-color-preview'),
-                height: 62,
-                decoration: BoxDecoration(
-                  color: _hsv.toColor(),
-                  border: Border.all(
-                    color: TaskTagColorUtils.border(_hex.text),
-                    width: 2,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  borderRadius: BorderRadius.circular(12),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('custom-hex-field'),
-                controller: _hex,
-                onChanged: _setHex,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F#]')),
-                  LengthLimitingTextInputFormatter(7),
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Hex color',
-                  hintText: '#5C6BC0',
-                  errorText: _error,
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('custom-hex-field'),
+                  controller: _hex,
+                  onChanged: _setHex,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F#]')),
+                    LengthLimitingTextInputFormatter(7),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'Hex color',
+                    hintText: '#5C6BC0',
+                    errorText: _error,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => UnsavedChangesGuard.back(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('apply-custom-color'),
+            onPressed: valid == null
+                ? null
+                : () => AppRouter.back(context, valid),
+            child: const Text('Apply Color'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => AppRouter.back(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('apply-custom-color'),
-          onPressed: valid == null
-              ? null
-              : () => AppRouter.back(context, valid),
-          child: const Text('Apply Color'),
-        ),
-      ],
     );
   }
 }
