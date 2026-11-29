@@ -60,6 +60,86 @@ class _ExploreMentorsScreenState extends State<ExploreMentorsScreen> {
 
   Future<void> load() => model.load();
 
+  void openMentor(Mentor mentor) {
+    Navigator.of(context).push<void>(
+      AppRouter.featureRoute(
+        builder: (_) => MentorDetailScreen(
+          content: widget.content,
+          repository: widget.repository,
+          mentor: mentor,
+        ),
+      ),
+    );
+  }
+
+  Widget nextLevelMentors() {
+    final progression = model.progression;
+    final byId = {for (final mentor in mentors) mentor.id: mentor};
+    final recommended = [
+      for (final id in progression?.matches.keys ?? const <String>[]) ?byId[id],
+    ];
+    final message = switch (progression?.status) {
+      'no_history' => 'Complete a mentorship session to get a recommendation.',
+      'unknown_topic' =>
+        'We couldn’t identify the skill and level for your latest completed session.',
+      'highest_level' =>
+        'Your latest session was already at the advanced level for ${progression!.skill}.',
+      'ready' when recommended.isEmpty =>
+        'No available ${progression!.targetLevel} mentors matched ${progression.skill}.',
+      'ready' =>
+        'Based on your latest completed session in ${progression!.skill} (${progression.previousLevel}).',
+      _ => null,
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Next-level mentors',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            if (model.progressionLoading) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              const Text('Matching skills and checking availability…'),
+            ] else ...[
+              if (model.progressionError)
+                const Text('Couldn’t load recommendations. Please try again.')
+              else if (message != null)
+                Text(message)
+              else
+                const Text(
+                  'Find available mentors who teach the next level of the skill from your latest completed booking.',
+                ),
+              for (final mentor in recommended)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(mentor.name),
+                  subtitle: Text(
+                    '${progression!.matches[mentor.id]} · ${progression.targetLevel}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openMentor(mentor),
+                ),
+              OutlinedButton.icon(
+                onPressed: loading ? null : model.recommendNextMentors,
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: Text(
+                  progression == null
+                      ? 'Find next-level mentors'
+                      : 'Check again',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> publishProfile() async {
     if (editing || loading || role != 'mentor') return;
     setState(() {
@@ -195,6 +275,10 @@ class _ExploreMentorsScreenState extends State<ExploreMentorsScreen> {
                           'Mentor discovery is available to student accounts.',
                         )
                       else if (model.hasLoaded) ...[
+                        if (model.supportsProgression) ...[
+                          nextLevelMentors(),
+                          const SizedBox(height: 16),
+                        ],
                         TextField(
                           controller: searchController,
                           onChanged: model.search,
@@ -239,18 +323,7 @@ class _ExploreMentorsScreenState extends State<ExploreMentorsScreen> {
                                     width: width,
                                     child: _MentorCard(
                                       mentor: mentor,
-                                      onOpen: () =>
-                                          Navigator.of(context).push<void>(
-                                            AppRouter.featureRoute(
-                                              builder: (_) =>
-                                                  MentorDetailScreen(
-                                                    content: widget.content,
-                                                    repository:
-                                                        widget.repository,
-                                                    mentor: mentor,
-                                                  ),
-                                            ),
-                                          ),
+                                      onOpen: () => openMentor(mentor),
                                     ),
                                   ),
                               ],

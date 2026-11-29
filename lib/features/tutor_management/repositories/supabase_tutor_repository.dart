@@ -2,11 +2,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import '../utils/qualification_file.dart';
+import '../models/mentor_progression.dart';
 import '../models/tutor_models.dart';
 import '../models/mentor_payment.dart';
 import 'tutor_repository.dart';
 
-class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
+class SupabaseTutorRepository
+    implements
+        TutorRepository,
+        TutorSessionSource,
+        MentorshipMeetingSource,
+        MentorProgressionSource {
+  @override
+  Future<MentorProgression> recommendNextMentors() async {
+    final response = await client.functions.invoke(
+      'recommend-next-mentors',
+      body: <String, dynamic>{},
+    );
+    return MentorProgression.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+  }
+
   @override
   Stream<String?> get userChanges =>
       client.auth.onAuthStateChange.map((e) => e.session?.user.id).distinct();
@@ -138,12 +155,44 @@ class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
 
   @override
   Future<TutorProfile?> profile() async {
+    final owner = userId;
     final row = await client
         .from('tutor_profiles')
         .select()
-        .eq('user_id', userId)
+        .eq('user_id', owner)
         .maybeSingle();
-    return row == null ? null : TutorProfile.fromJson(row);
+    if (row == null) return null;
+    final meetUrl = await client.rpc('my_mentor_meet_link');
+    if (client.auth.currentUser?.id != owner) return null;
+    return TutorProfile.fromJson({...row, 'meet_url': meetUrl});
+  }
+
+  @override
+  Future<List<MentorshipMeeting>> upcomingMeetings() async {
+    final learner = userId;
+    final history = await sessions();
+    if (client.auth.currentUser?.id != learner) return [];
+    final now = DateTime.now();
+    return [
+      for (final session in history)
+        if (session.learnerId == learner &&
+            session.status == 'accepted' &&
+            session.end.isAfter(now))
+          MentorshipMeeting(
+            requestId: session.id,
+            mentorName: session.mentorName,
+            startsAt: session.start,
+          ),
+    ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  }
+
+  @override
+  Future<Uri?> meetingLink(String requestId) async {
+    final row = await client
+        .rpc('my_paid_mentorship_meetings', params: {'p_request': requestId})
+        .maybeSingle();
+    final url = row?['meet_url'] as String?;
+    return url == null ? null : Uri.tryParse(url);
   }
 
   @override
@@ -224,6 +273,7 @@ class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
 
   @override
   Future<void> publishWithSchedule({
+    String? meetUrl,
     required String headline,
     required String expertise,
     required String experience,
@@ -233,7 +283,9 @@ class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
     required int utcOffsetMinutes,
   }) async {
     await client.rpc(
-      'publish_mentor_schedule',
+      meetUrl == null
+          ? 'publish_mentor_schedule'
+          : 'publish_mentor_schedule_with_meet',
       params: {
         'p_headline': headline,
         'p_expertise': expertise,
@@ -244,6 +296,7 @@ class SupabaseTutorRepository implements TutorRepository, TutorSessionSource {
         'p_session_minutes':
             60, // Legacy RPC argument; time ranges define sessions.
         'p_utc_offset': utcOffsetMinutes,
+        'p_meet_url': ?meetUrl,
       },
     );
   }

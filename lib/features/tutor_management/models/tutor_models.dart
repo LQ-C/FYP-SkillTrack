@@ -10,6 +10,7 @@ class TutorProfile {
       expertise = row['expertise'] as String,
       experience = row['experience'] as String,
       credentialUrl = row['credential_url'] as String,
+      meetUrl = row['meet_url'] as String? ?? '',
       qualificationPath = row['qualification_path'] as String? ?? '',
       preferences = row['teaching_preferences'] as String,
       status = row['verification_status'] as String,
@@ -18,6 +19,7 @@ class TutorProfile {
       expertise,
       experience,
       credentialUrl,
+      meetUrl,
       qualificationPath,
       preferences,
       status,
@@ -26,6 +28,17 @@ class TutorProfile {
   final List<WeeklyAvailability> availability;
   final int sessionMinutes;
   final int? utcOffsetMinutes;
+}
+
+class MentorshipMeeting {
+  const MentorshipMeeting({
+    required this.requestId,
+    required this.mentorName,
+    required this.startsAt,
+  });
+
+  final String requestId, mentorName;
+  final DateTime startsAt;
 }
 
 class WeeklyAvailability {

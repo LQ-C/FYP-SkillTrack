@@ -7,6 +7,7 @@ import '../../features/dashboard/views/home_screen.dart';
 import '../../features/educational_content/views/content_screen.dart';
 import '../../features/profile/views/profile_screen.dart';
 import '../../features/tutor_management/views/explore_mentors_screen.dart';
+import '../../features/tutor_management/repositories/tutor_repository.dart';
 import '../../features/kanban/repositories/kanban_repository.dart';
 import '../../features/notifications/repositories/notification_repository.dart';
 import '../../features/notifications/services/notification_realtime_service.dart';
@@ -64,10 +65,14 @@ class _MainModuleShellState extends State<MainModuleShell> {
     if (m == null) {
       return const Center(child: Text('Account service unavailable.'));
     }
+    final tutors = m.tutors;
     return switch (index) {
       0 => HomeScreen(
         showBottomNavigation: false,
         repository: m.dashboard,
+        meetings: tutors is MentorshipMeetingSource
+            ? tutors as MentorshipMeetingSource
+            : null,
         profiles: m.accounts,
         onProjects: () async => select(3),
         loadProfile: m.accounts.loadProfile,

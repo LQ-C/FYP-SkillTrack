@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:url_launcher/url_launcher.dart';
+import '../../tutor_management/models/tutor_models.dart';
+import '../../tutor_management/repositories/tutor_repository.dart';
 import '../../profile/repositories/profile_repository.dart';
 import 'package:skilltrack/app/widgets/skilltrack_logo.dart';
 import '../widgets/project_carousel.dart';
@@ -20,6 +25,7 @@ class HomeScreen extends StatefulWidget {
     this.onExplore,
     this.onProjects,
     this.repository,
+    this.meetings,
     this.profiles,
     this.showBottomNavigation = true,
   });
@@ -28,6 +34,7 @@ class HomeScreen extends StatefulWidget {
   final Future<void> Function(String?) onLibrary;
   final Future<void> Function()? onMentorship, onExplore, onProjects;
   final DashboardRepository? repository;
+  final MentorshipMeetingSource? meetings;
   final ProfileChangeSource? profiles;
   final bool showBottomNavigation;
   @override
@@ -41,12 +48,123 @@ class _HomeScreenState extends State<HomeScreen> {
     profiles: widget.profiles,
   );
   bool opening = false;
+  Timer? meetingRefresh;
+  StreamSubscription<String?>? meetingAccount;
+  List<MentorshipMeeting> meetings = [];
+  bool loadingMeetings = false;
+  bool meetingLoadFailed = false;
+  int meetingGeneration = 0;
+  String? joiningMeeting;
+
   @override
   void initState() {
     super.initState();
     vm.addListener(refresh);
     vm.load();
+    final source = widget.meetings;
+    if (source != null) {
+      if (source is TutorSessionSource) {
+        meetingAccount = (source as TutorSessionSource).userChanges.listen((
+          user,
+        ) {
+          setState(() {
+            meetingGeneration++;
+            meetings = [];
+            loadingMeetings = false;
+            meetingLoadFailed = false;
+            joiningMeeting = null;
+          });
+          if (user != null) unawaited(loadMeetings());
+        });
+      }
+      unawaited(loadMeetings());
+      meetingRefresh = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => unawaited(loadMeetings()),
+      );
+    }
   }
+
+  Future<void> loadMeetings() async {
+    final source = widget.meetings;
+    if (source == null || loadingMeetings) return;
+    loadingMeetings = true;
+    final generation = meetingGeneration;
+    try {
+      final results = await source.upcomingMeetings();
+      if (!mounted || generation != meetingGeneration) return;
+      setState(() {
+        meetings = results;
+        meetingLoadFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != meetingGeneration) return;
+      setState(() {
+        meetings = [];
+        meetingLoadFailed = true;
+      });
+    } finally {
+      if (generation == meetingGeneration) loadingMeetings = false;
+    }
+  }
+
+  Future<void> showMeeting(MentorshipMeeting meeting) async {
+    final source = widget.meetings;
+    if (source == null || joiningMeeting != null) return;
+    final generation = meetingGeneration;
+    bool current() => mounted && generation == meetingGeneration;
+    setState(() => joiningMeeting = meeting.requestId);
+    try {
+      final link = await source.meetingLink(meeting.requestId);
+      if (!mounted || generation != meetingGeneration) return;
+      final join = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: Text('Session with ${meeting.mentorName}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(meetingTime(meeting)),
+              const SizedBox(height: 12),
+              if (link == null)
+                const Text(
+                  'A Google Meet link is currently unavailable for this session.',
+                )
+              else
+                SelectableText(link.toString()),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+            if (link != null)
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Join Google Meet'),
+              ),
+          ],
+        ),
+      );
+      if (join != true || link == null || !current()) return;
+      if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Report lookup and launch errors through the same retry message.
+    } finally {
+      if (current()) setState(() => joiningMeeting = null);
+    }
+    if (!mounted || generation != meetingGeneration) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open Google Meet. Try again.')),
+    );
+  }
+
+  String meetingTime(MentorshipMeeting meeting) =>
+      '${DateFormatter.calendarDate(meeting.startsAt)} · '
+      '${TimeOfDay.fromDateTime(meeting.startsAt).format(context)}';
 
   void refresh() {
     if (mounted) setState(() {});
@@ -54,6 +172,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    meetingRefresh?.cancel();
+    meetingAccount?.cancel();
     vm.dispose();
     super.dispose();
   }
@@ -66,7 +186,10 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => opening = true);
     try {
       await action();
-      if (mounted && refreshSection != null) await vm.retry(refreshSection);
+      if (mounted && refreshSection != null) {
+        await vm.retry(refreshSection);
+        if (mounted && refreshSection == 'session') await loadMeetings();
+      }
     } finally {
       if (mounted) setState(() => opening = false);
     }
@@ -167,7 +290,9 @@ class _HomeScreenState extends State<HomeScreen> {
           : null,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: vm.load,
+          onRefresh: () async {
+            await Future.wait([vm.load(), loadMeetings()]);
+          },
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
@@ -182,6 +307,25 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   notice('profile'),
+                  if (meetings.isNotEmpty) ...[
+                    heading('Upcoming sessions'),
+                    for (final meeting in meetings)
+                      card(
+                        'Session with ${meeting.mentorName}',
+                        meetingTime(meeting),
+                        icon: Icons.video_call_outlined,
+                        onTap: joiningMeeting == null
+                            ? () => showMeeting(meeting)
+                            : null,
+                      ),
+                  ],
+                  if (meetingLoadFailed)
+                    TextButton(
+                      onPressed: loadMeetings,
+                      child: const Text(
+                        'Could not load upcoming sessions. Retry',
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(18),
@@ -434,24 +578,22 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                     ),
                   ],
-                  if (session != null ||
-                      vm.busy('session') ||
-                      vm.errors.contains('session')) ...[
+                  if (session != null &&
+                      (widget.meetings == null ||
+                          session.mentorId == widget.repository?.userId)) ...[
                     heading('Upcoming session'),
-                    notice('session'),
-                    if (session != null)
-                      card(
-                        session.mentorId == widget.repository?.userId
-                            ? 'Learner: ${session.learnerName}'
-                            : 'Mentor: ${session.mentorName}',
-                        '${DateFormatter.calendarDate(session.start)} · ${TimeOfDay.fromDateTime(session.start).format(context)} · Confirmed',
-                        onTap: widget.onMentorship == null
-                            ? null
-                            : () => open(
-                                widget.onMentorship!,
-                                refreshSection: 'session',
-                              ),
-                      ),
+                    card(
+                      session.mentorId == widget.repository?.userId
+                          ? 'Learner: ${session.learnerName}'
+                          : 'Mentor: ${session.mentorName}',
+                      '${DateFormatter.calendarDate(session.start)} · ${TimeOfDay.fromDateTime(session.start).format(context)} · Confirmed',
+                      onTap: widget.onMentorship == null
+                          ? null
+                          : () => open(
+                              widget.onMentorship!,
+                              refreshSection: 'session',
+                            ),
+                    ),
                   ],
                 ],
               ),

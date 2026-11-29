@@ -12,26 +12,15 @@ import '../models/mentor_payment.dart';
 import 'mentor_payments_screen.dart';
 import 'demo_checkout_screen.dart';
 
-List<List<MentorSlot>> nearestWeekdayOptions(List<MentorSlot> sessions) => [
-  for (final first in earliestSessionPerWeekday(sessions))
-    (sessions
-        .where((s) => DateUtils.isSameDay(s.scheduleStart, first.scheduleStart))
-        .toList()
-      ..sort((a, b) => a.start.compareTo(b.start))),
-];
-
-List<MentorSlot> earliestSessionPerWeekday(List<MentorSlot> sessions) {
-  final earliest = <int, MentorSlot>{};
+List<List<MentorSlot>> sessionsByWeekday(List<MentorSlot> sessions) {
+  final groups = <int, List<MentorSlot>>{};
   for (final session in sessions) {
-    final day = session.scheduleStart.weekday;
-    final previous = earliest[day];
-    if (previous == null || session.start.isBefore(previous.start)) {
-      earliest[day] = session;
-    }
+    (groups[session.scheduleStart.weekday] ??= []).add(session);
   }
   return [
-    for (var day = 1; day <= 7; day++)
-      if (earliest[day] != null) earliest[day]!,
+    for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+      if (groups[day] case final options?)
+        options..sort((a, b) => a.start.compareTo(b.start)),
   ];
 }
 
@@ -588,7 +577,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Text(
-                      'Times follow the mentor’s schedule. Choose a day to see the bookable times. Sessions last up to one hour.',
+                      'Times follow the mentor’s schedule. Choose a weekday, then pick a date and time. Sessions last up to one hour.',
                     ),
                     Text(
                       'Session price: ${sessionPaymentOffer.price}. Materials purchase is required first.',
@@ -604,7 +593,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                         padding: EdgeInsets.symmetric(vertical: 20),
                         child: Text('No available sessions at the moment.'),
                       ),
-                    for (final options in nearestWeekdayOptions(slots))
+                    for (final options in sessionsByWeekday(slots))
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -615,7 +604,12 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                                 weekdaySessionTime(
                                   context,
                                   options.first,
-                                  last: options.last,
+                                  last: options.lastWhere(
+                                    (slot) => DateUtils.isSameDay(
+                                      slot.scheduleStart,
+                                      options.first.scheduleStart,
+                                    ),
+                                  ),
                                 ),
                               ),
                               if (!vm.own && accountRole == 'student')

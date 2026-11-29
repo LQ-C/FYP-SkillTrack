@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.recommend-resources]
 verify_jwt = false
+
+[functions.recommend-next-mentors]
+verify_jwt = false

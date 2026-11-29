@@ -16,7 +16,22 @@ class SessionBookingDialog extends StatefulWidget {
 }
 
 class _SessionBookingDialogState extends State<SessionBookingDialog> {
-  late MentorSlot selected = widget.sessions.first;
+  late final sessionsByDate = <DateTime, List<MentorSlot>>{};
+  late DateTime selectedDate;
+  late MentorSlot selected;
+
+  @override
+  void initState() {
+    super.initState();
+    final sorted = [...widget.sessions]
+      ..sort((a, b) => a.start.compareTo(b.start));
+    for (final slot in sorted) {
+      final date = DateUtils.dateOnly(slot.scheduleStart);
+      (sessionsByDate[date] ??= []).add(slot);
+    }
+    selectedDate = sessionsByDate.keys.first;
+    selected = sessionsByDate[selectedDate]!.first;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,20 +44,37 @@ class _SessionBookingDialogState extends State<SessionBookingDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                MaterialLocalizations.of(
-                  context,
-                ).formatFullDate(selected.scheduleStart),
+              DropdownButtonFormField<DateTime>(
+                initialValue: selectedDate,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Session date'),
+                items: [
+                  for (final date in sessionsByDate.keys)
+                    DropdownMenuItem(
+                      value: date,
+                      child: Text(
+                        MaterialLocalizations.of(context).formatFullDate(date),
+                      ),
+                    ),
+                ],
+                onChanged: (date) {
+                  if (date == null) return;
+                  setState(() {
+                    selectedDate = date;
+                    selected = sessionsByDate[date]!.first;
+                  });
+                },
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<MentorSlot>(
+                key: ValueKey(selectedDate),
                 initialValue: selected,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Available session time',
                 ),
                 items: [
-                  for (final slot in widget.sessions)
+                  for (final slot in sessionsByDate[selectedDate]!)
                     DropdownMenuItem(
                       value: slot,
                       child: Text(
