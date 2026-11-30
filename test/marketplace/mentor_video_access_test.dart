@@ -101,13 +101,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Unlock to Watch'), findsNWidgets(2));
+      expect(find.text('Unlock Materials'), findsNWidgets(2));
       expect(find.byType(UploadedVideoPlayer), findsNothing);
       expect(content.urls, 0);
       expect(find.byType(Image), findsNothing);
       final tap = tester
-          .widget<InkWell>(find.byKey(const ValueKey('video-preview-one')))
-          .onTap!;
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Unlock Materials').first,
+          )
+          .onPressed!;
       tap();
       tap();
       await tester.pumpAndSettle();
@@ -148,7 +150,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('video-preview-one')),
+          find.descendant(
+            of: find.widgetWithText(Card, 'Video one'),
+            matching: find.text(unlocked ? 'View details' : 'Unlock Materials'),
+          ),
           200,
           scrollable: find.byWidgetPredicate(
             (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
@@ -164,7 +169,7 @@ void main() {
   }
 
   testWidgets(
-    'Watch is lazy, repeated taps stay single, video/tab changes remove old player',
+    'video cards open authorized details once and do not sign media during navigation',
     (tester) async {
       tester.view.physicalSize = const Size(600, 2200);
       tester.view.devicePixelRatio = 1;
@@ -174,9 +179,16 @@ void main() {
         ..userId = 'student'
         ..accountRole = 'student'
         ..materials = true;
-      final content = TwoVideos()..pendingUrl = Completer();
+      final content = TwoVideos();
+      final opened = <RouteSettings>[];
       await tester.pumpWidget(
         MaterialApp(
+          onGenerateRoute: (settings) {
+            opened.add(settings);
+            return MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('Resource viewer')),
+            );
+          },
           home: MentorDetailScreen(
             repository: tutors,
             mentor: mentor(),
@@ -185,29 +197,24 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final box = tester.getSize(
-        find.byKey(const ValueKey('video-preview-one')),
-      );
-      expect(box.width / box.height, closeTo(16 / 9, 0.01));
       expect(content.urls, 0);
       expect(find.byType(UploadedVideoPlayer), findsNothing);
-      final watch = tester
-          .widget<InkWell>(find.byKey(const ValueKey('video-preview-one')))
-          .onTap!;
-      watch();
-      watch();
-      await tester.pump();
-      expect(content.urls, 1);
-      expect(find.byType(UploadedVideoPlayer), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('video-preview-two')));
-      await tester.pump();
-      expect(content.urls, 2);
-      expect(find.byType(UploadedVideoPlayer), findsOneWidget);
-      await tester.tap(find.text('Sessions'));
-      await tester.pump();
-      expect(find.byType(UploadedVideoPlayer), findsNothing);
-      content.pendingUrl!.complete('https://fixture.invalid/late.mp4');
+      final open = tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'View details').first,
+          )
+          .onPressed!;
+      open();
+      open();
       await tester.pumpAndSettle();
+      expect(opened.map((r) => r.name), ['/resources/details']);
+      expect(opened.single.arguments, 'one');
+      expect(find.text('Resource viewer'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sessions'));
+      await tester.pumpAndSettle();
+      expect(content.urls, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tutors.changes.close();

@@ -1,5 +1,5 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const owner = '10000000-0000-0000-0000-000000000001';
@@ -21,7 +21,7 @@ test('atomic tag deletion with ownership and response-loss retries', async t => 
       insert into task_tags values ('${tag}','${owner}');
       insert into task_tag_links values ('${owner}','${tag}'),('${other}','${tag}');
     `);
-    await db.exec(await readFile(new URL('../migrations/atomic_task_tag_deletion.sql', import.meta.url),'utf8'));
+    await db.exec(await migrationSql('atomic_task_tag_deletion.sql'));
     const call = async user => {
       await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${user}',false)`);
       try { await db.query('select public.delete_owned_task_tag($1)',[tag]); }

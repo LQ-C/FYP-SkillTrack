@@ -1,4 +1,4 @@
--- Checklist-aware recommendation context. Apply after 025.
+-- Checklist-aware recommendation context. Apply after 010.
 begin;
 
 -- Backend only. Read the eligible task and its ordered checklist in one snapshot.

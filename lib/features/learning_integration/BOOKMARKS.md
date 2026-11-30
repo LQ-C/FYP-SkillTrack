@@ -1,10 +1,6 @@
 # Task-specific saved resources
 
-Apply `supabase/migrations/012_task_resource_bookmarks.sql` in SQL Editor before
-running the updated Flutter build. Requires the existing UUID task/resource
-schema; migrations 009-011 remain the recommendation feature prerequisites.
-This migration adds task_resource_bookmarks (task_id, resource_id, created_at),
-its RLS policies, and three functions. No Edge Function deployment is needed.
+The [integrated schema](../../../supabase/migrations/001_initial_schema.sql) includes task_resource_bookmarks, its RLS policies and the bookmark functions. Follow the [current setup sequence](../../../README.md#4-prepare-supabase).
 Do not change marketplace SELECT policies to make this feature work.
 
 Bookmarks load separately from recommendations at the Task Details route boundary.

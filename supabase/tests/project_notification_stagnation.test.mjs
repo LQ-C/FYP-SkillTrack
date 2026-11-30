@@ -1,7 +1,7 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 // Test-only embedded PostgreSQL; never connects to live Supabase.
 // PGLITE_MODULE may point to a temporary @electric-sql/pglite installation.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { generateNotifications } from "../functions/project-notification-generator/generator.ts";
 const { PGlite } = await import(
@@ -14,14 +14,8 @@ const board = "30000000-0000-0000-0000-000000000001";
 const task = "40000000-0000-0000-0000-000000000001";
 const otherTask = "40000000-0000-0000-0000-000000000002";
 const now = new Date("2026-10-10T12:00:00Z");
-const migration = await readFile(
-  new URL("../migrations/project_notification_stagnation.sql", import.meta.url),
-  "utf8",
-);
-const original = await readFile(
-  new URL("../migrations/project_notification_generator.sql", import.meta.url),
-  "utf8",
-);
+const migration = await migrationSql("project_notification_stagnation.sql");
+const original = await migrationSql("project_notification_generator.sql");
 const candidateSql = original.slice(
   original.indexOf("create function public.notification_task_candidates("),
   original.indexOf("-- The partial unique index"),

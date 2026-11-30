@@ -1,3 +1,5 @@
+> For installation and upgrades, use the [current migration sequence](../../../README.md#4-prepare-supabase). Historical rollout instructions and SQL filenames below refer to commit `db8b6ab`.
+
 > Updated extraction flow: see `workers/content_analysis/EXTRACTION_ROLLOUT.md`
 > from the repository root. Migration 013 unifies video and private Reading PDFs.
 > Older video-only descriptions below document the compatibility baseline.

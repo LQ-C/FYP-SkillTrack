@@ -16,7 +16,7 @@ test('mentor previews expose only metadata while full-row paid RLS stays enforce
  grant usage on schema auth to authenticated,anon;
  grant select on learning_resources to authenticated;
  alter table learning_resources enable row level security;`);
- const schema=await readFile(new URL('../marketplace_history/combined_schema_marketplace_profiles_v2.sql',import.meta.url),'utf8');
+ const schema=await readFile(new URL('../migrations/001_initial_schema.sql',import.meta.url),'utf8');
  for(const name of ['is_verified_account','can_author_content','is_student_account','is_content_publisher','has_mentor_library_access','can_read_mentor_resource']){
    const match=schema.match(new RegExp(`CREATE OR REPLACE FUNCTION "public"\\."${name}"[\\s\\S]*?\\$\\$;`));
   assert.ok(match,name);await db.exec(match[0]);
@@ -29,7 +29,7 @@ test('mentor previews expose only metadata while full-row paid RLS stays enforce
  ('${id(10)}','${id(1)}','Mentor','Published','Preview','Coding','Beginner','Reading','published',false),
  ('${id(11)}','${id(1)}','Mentor','Hidden','Hidden','Coding','Beginner','Video','published',true),
  ('${id(12)}','${id(1)}','Mentor','Draft','Draft','Coding','Beginner','Reading','draft',false);`);
- await db.exec(await readFile(new URL('../migrations/020_mentor_resource_previews.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/005_mentor_resource_previews.sql',import.meta.url),'utf8'));
  const run=async(user,query,role='authenticated')=>{
   await db.exec(`set role ${role};select set_config('request.jwt.claim.sub','${user}',false)`);
   try{return await db.query(query);}finally{await db.exec('reset role');}

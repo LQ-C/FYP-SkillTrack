@@ -1,9 +1,11 @@
+> For installation and upgrades, use the [current migration sequence](../../../README.md#4-prepare-supabase). Historical rollout instructions and SQL filenames below refer to commit `db8b6ab`.
+
 # Cloud semantic recommendations
 
-Locked/unpaid discovery and current rollout: [Migration 023 guide](LOCKED_RECOMMENDATIONS.md).
+Locked/unpaid discovery and current rollout: [Locked recommendations guide](LOCKED_RECOMMENDATIONS.md).
 The historical paid-only discovery description below is superseded by that guide.
 
-Current focused ranking and rollout: [Migration 022 relevance guide](RELEVANCE.md).
+Current focused ranking and rollout: [Relevance guide](RELEVANCE.md).
 Its ranking rules supersede the original prototype-scoring description below.
 
 ## Scope and actual contracts

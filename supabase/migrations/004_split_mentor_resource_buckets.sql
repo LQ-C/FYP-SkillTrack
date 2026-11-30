@@ -72,5 +72,6 @@ with check(bucket_id not in ('mentor-reading-files','mentor-video-files'));
 create policy "Mentor resource anonymous boundary" on storage.objects as restrictive for all to anon
 using(bucket_id not in ('mentor-reading-files','mentor-video-files'))
 with check(bucket_id not in ('mentor-reading-files','mentor-video-files'));
+grant execute on function public.resource_analysis_storage_key(text) to authenticated;
 notify pgrst,'reload schema';
 commit;

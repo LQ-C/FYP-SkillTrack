@@ -1,7 +1,7 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 // Test-only PostgreSQL runtime; no live Supabase connection or app dependency.
 // PGLITE_MODULE can be a file URL to a temporary installation's dist/index.js.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const user = '10000000-0000-0000-0000-000000000001';
@@ -51,11 +51,11 @@ test('milestone migration, atomic writes and ownership in local PostgreSQL', asy
       create policy owner on kanban_tasks for all to authenticated using(exists(select 1 from kanban_boards b where b.id = board_id));
       grant select, insert, update, delete on projects, kanban_boards, kanban_tasks, task_checklist_items, task_activity_logs to authenticated;
     `);
-    const old = await readFile(new URL('../migrations/atomic_kanban_writes.sql', import.meta.url), 'utf8');
-    const generatedDeadlineSql = await readFile(new URL('../migrations/task_generated_deadline_malaysia.sql', import.meta.url), 'utf8');
-    const timezoneSql = await readFile(new URL('../migrations/task_deadline_timezone.sql', import.meta.url), 'utf8');
-    const manualSql = await readFile(new URL('../migrations/manual_project_milestones.sql', import.meta.url), 'utf8');
-    const milestonesSql = await readFile(new URL('../migrations/project_milestones.sql', import.meta.url), 'utf8');
+    const old = await migrationSql('atomic_kanban_writes.sql');
+    const generatedDeadlineSql = await migrationSql('task_generated_deadline_malaysia.sql');
+    const timezoneSql = await migrationSql('task_deadline_timezone.sql');
+    const manualSql = await migrationSql('manual_project_milestones.sql');
+    const milestonesSql = await migrationSql('project_milestones.sql');
     await t.test('missing prerequisites fail clearly before creating milestone objects', async () => {
       await assert.rejects(db.exec(milestonesSql), /atomic_kanban_writes.sql setup/);
       await db.exec('rollback');

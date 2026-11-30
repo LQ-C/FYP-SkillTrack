@@ -1,5 +1,5 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
@@ -85,7 +85,7 @@ test('atomic task edits and durable attachment deletion', async (t) => {
         for each row execute function fail_test_write();
     `);
     for (const migration of ['atomic_kanban_writes', 'task_time_tracking', 'task_write_consistency']) {
-      await db.exec(await readFile(new URL(`../migrations/${migration}.sql`, import.meta.url), 'utf8'));
+      await db.exec(await migrationSql(`${migration}.sql`));
     }
     await db.exec(`
       update kanban_tasks set elapsed_seconds=90, tracking_started_at=clock_timestamp()-interval '15 seconds' where id='${task}';

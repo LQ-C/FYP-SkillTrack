@@ -36,7 +36,7 @@ test('only the learner of a confirmed paid session can fetch its Meet URL', asyn
       insert into mentorship_requests values ('${request}', '${mentor}', '${learner}',
         '${slot}', '${payment}', 'accepted');
     `);
-    await db.exec(await readFile(new URL('../migrations/024_mentorship_meet_links.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/012_mentorship_meet_links.sql', import.meta.url), 'utf8'));
     const asUser = async (user, query) => {
       await db.exec(`select set_config('request.jwt.claim.sub', '${user}', false); set role authenticated;`);
       try {

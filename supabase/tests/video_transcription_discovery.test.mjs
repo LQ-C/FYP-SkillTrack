@@ -1,11 +1,11 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 // Local fixture only. No network, Supabase credentials or model download.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
-const queue = await readFile(new URL('../migrations/001_video_transcription.sql', import.meta.url), 'utf8');
-const discovery = await readFile(new URL('../migrations/002_video_transcription_discovery.sql', import.meta.url), 'utf8');
-const consolidated = await readFile(new URL('../migrations/003_consolidate_video_transcripts.sql', import.meta.url), 'utf8');
+const queue = await migrationSql('001_video_transcription.sql');
+const discovery = await migrationSql('002_video_transcription_discovery.sql');
+const consolidated = await migrationSql('003_consolidate_video_transcripts.sql');
 const resource = '10000000-0000-0000-0000-000000000001';
 const object = '20000000-0000-0000-0000-000000000001';
 const url = 'https://example.supabase.co/storage/v1/object/public/videos/a.mp4';

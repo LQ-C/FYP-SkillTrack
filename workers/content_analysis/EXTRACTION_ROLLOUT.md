@@ -1,3 +1,5 @@
+> Historical upgrade notes for the pre-baseline worker. For current setup use the [root migration sequence](../../README.md#4-prepare-supabase). Historical SQL paths below refer to commit db8b6ab.
+
 # Unified video/PDF extraction: migration 013
 
 ## Verified contract and scope

@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-const migration = await readFile(new URL('../migrations/024_automatic_project_status.sql', import.meta.url), 'utf8');
+const migration = await readFile(new URL('../migrations/009_automatic_project_status.sql', import.meta.url), 'utf8');
 const setup = `
   create role authenticated; create role anon;
   create table projects(id uuid primary key, status text not null);

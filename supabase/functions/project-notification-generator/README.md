@@ -1,3 +1,5 @@
+> For installation and upgrades, use the [current migration sequence](../../../README.md#4-prepare-supabase). Historical rollout instructions and SQL filenames below refer to commit `db8b6ab`.
+
 # Stalled-task resource recommendation alerts
 
 ## Delivery rule

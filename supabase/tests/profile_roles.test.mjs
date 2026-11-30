@@ -22,7 +22,7 @@ test('existing integrated role triggers preserve open mentoring, ownership, paym
    grant select,insert,update on learning_resources to authenticated;
    alter table profiles enable row level security;
    alter table learning_resources enable row level security;`);
-  const schema=await readFile(new URL('../marketplace_history/combined_schema_marketplace_profiles_v2.sql',import.meta.url),'utf8');
+  const schema=await readFile(new URL('../migrations/001_initial_schema.sql',import.meta.url),'utf8');
   const original=await readFile(new URL('../marketplace_history/202611080001_open_mentor_roles.sql',import.meta.url),'utf8');
   for(const name of ['is_verified_account','can_author_content','can_publish_content','is_student_account','is_content_publisher','has_mentor_library_access','can_read_mentor_resource','require_tutor_qualification','sync_open_mentor_role','sync_tutor_publisher']) {
    const sql=schema.match(new RegExp(String.raw`CREATE OR REPLACE FUNCTION "public"\."${name}"[\s\S]*?\$\$;`))?.[0];

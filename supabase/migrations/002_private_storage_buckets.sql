@@ -1,4 +1,4 @@
--- After canonical schema, apply 017 then 018 for complete split-bucket policies.
+-- After canonical schema, apply 003 then 004 for complete split-bucket policies.
 -- Review and run only on the chosen integration project after the canonical schema.
 -- No policies are broadened. Existing buckets are not silently reconfigured.
 begin;

@@ -1,5 +1,5 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
@@ -90,9 +90,9 @@ test('atomic project and task actions against local PostgreSQL', async t => {
     for (const migration of [
       'atomic_kanban_writes', 'project_milestones', 'manual_project_milestones',
       'project_notification_stagnation', 'task_deadline_timezone', 'task_generated_deadline_malaysia',
-      'task_time_tracking', 'task_meaningful_progress', 'task_write_consistency', 'atomic_project_and_task_actions', '024_automatic_project_status',
+      'task_time_tracking', 'task_meaningful_progress', 'task_write_consistency', 'atomic_project_and_task_actions', '009_automatic_project_status',
     ]) {
-      await db.exec(await readFile(new URL(`../migrations/${migration}.sql`, import.meta.url), 'utf8'));
+      await db.exec(await migrationSql(`${migration}.sql`));
     }
     const asUser = id => db.exec(`set role authenticated; set request.jwt.claim.sub='${id}'`);
     await asUser(owner);
@@ -271,7 +271,7 @@ test('atomic project and task actions against local PostgreSQL', async t => {
       const result = {project:project.data, board_id:oldBoard.id, total_task_count:0};
       await query(`insert into skilltrack_write_receipts values ($1,'create_project',$2,$3,$4::jsonb,$5::jsonb)`,
         [owner,id,oldBoard.id,JSON.stringify(payload),JSON.stringify(result)]);
-      const revised = await readFile(new URL('../migrations/atomic_project_and_task_actions.sql', import.meta.url), 'utf8');
+      const revised = await migrationSql('atomic_project_and_task_actions.sql');
       await db.exec(revised);
       await db.exec(revised);
       assert.equal((await query('select * from skilltrack_write_receipts')).length,1);
@@ -283,7 +283,7 @@ test('atomic project and task actions against local PostgreSQL', async t => {
 
     await t.test('replacement archives active tasks atomically and rejects stale or foreign confirmation', async () => {
       await db.exec('reset role');
-      await db.exec(await readFile(new URL('../migrations/016_replace_generated_task_list.sql',import.meta.url),'utf8'));
+      await db.exec(await migrationSql('016_replace_generated_task_list.sql'));
       await asUser(owner);
       const fresh=await save('replacement-project-001','Replace me',plan);
       const target=fresh.board_id;

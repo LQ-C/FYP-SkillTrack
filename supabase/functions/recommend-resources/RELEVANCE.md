@@ -1,10 +1,10 @@
 # Task recommendation ranking
 
-Migration 025 keeps the semantic floor and requires a matching objective or corroborating subject terms. Title and summary evidence can qualify a prerequisite even if its platform labels differ. Where similarity and subject coverage are equal, matching technology increases a prerequisite's score. Generic setup needs subject or technology evidence. React web/native implementation conflicts remain excluded, while concept-focused titles can qualify on a shared objective.
+Migration 010 keeps the semantic floor and requires a matching objective or corroborating subject terms. Title and summary evidence can qualify a prerequisite even if its platform labels differ. Where similarity and subject coverage are equal, matching technology increases a prerequisite's score. Generic setup needs subject or technology evidence. React web/native implementation conflicts remain excluded, while concept-focused titles can qualify on a shared objective.
 
-Apply 025 after the metadata discovery functions in 023. The embedding contract is unchanged. Existing saved sets continue to load by ID; explicitly refresh to rank again.
+Apply 010 after the metadata discovery functions in 008. The embedding contract is unchanged. Existing saved sets continue to load by ID; explicitly refresh to rank again.
 
-## Migration 022 background
+## Migration 007 background
 
 ## Confirmed cause
 
@@ -40,7 +40,7 @@ are no longer positive ranking evidence, including any already-expanded tags.
 
 `relevance_rules.json` is the shared ranking vocabulary: a small set of reusable
 objective families, technical names, aliases and generic stopwords, with no
-resource IDs/titles or task-specific exceptions. Migration 022 carries its
+resource IDs/titles or task-specific exceptions. Migration 007 carries its
 serialized snapshot; tests compare the snapshot, normalization and scores.
 
 - Task evidence comes from the owned task’s title, description and first 10 checklist items in display order (up to 80 characters each). The task version covers the full ordered checklist text so edits during generation invalidate the result. Checking an item does not change its text version.
@@ -77,9 +77,9 @@ stalled-period generation remains unchanged.
 
 ## Deployment steps (not executed)
 
-1. Verify the integrated project has its existing migrations through 021 and
+1. Verify the integrated project has its existing migrations through 006 and
    working resource RLS/entitlements. Review and run **only**
-   `supabase/migrations/022_focused_recommendation_relevance.sql` in the target
+   `supabase/migrations/007_focused_recommendation_relevance.sql` in the target
    project's SQL Editor / established migration process. Do not replay historical
    migrations or blindly run all standalone setup SQL. No data migration occurs.
    The RPC signature is unchanged, so existing callers can use it immediately.
@@ -145,7 +145,7 @@ real payment, migration, deployment or bulk data operation was executed.
   embedding text/model unchanged.
 - `resource-analysis-queue/generator.ts` and `generator.test.ts`: grounded prompt
   and focused regression.
-- `supabase/migrations/022_focused_recommendation_relevance.sql`: backend-only
+- `supabase/migrations/007_focused_recommendation_relevance.sql`: backend-only
   helpers and replacement ranking RPC; historical migrations remain intact.
 - `supabase/tests/semantic_recommendations.test.mjs` and
   `supabase/tests/fixtures/recommendation_relevance_cases.json`: SQL parity,

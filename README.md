@@ -100,7 +100,7 @@ Android initializes Firebase during startup, even before the user opts into push
 
 If the project's integrated backend is already configured, **do not bootstrap or replay migrations**. Obtain its project URL/client key, confirm the deployed schema/functions and bucket policies, then continue to sections 5–8 for any missing services.
 
-Review unapplied changes against the actual database. The repository mixes a schema snapshot, numbered incremental changes and historical standalone scripts; a blind `supabase db push` or `db reset` is not the setup procedure for this checkout.
+Use the upgrade mapping below to compare the installed definitions with the new migration sequence before deploying additional SQL.
 
 ### Fresh development/test backend
 
@@ -110,27 +110,36 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 
 | Order | File | Purpose |
 | --- | --- | --- |
-| 1 | `supabase/marketplace_history/combined_schema_marketplace_profiles_v2.sql` | Integrated baseline: authentication profiles, marketplace, projects/tasks, notifications, extraction and indexing definitions, RLS and RPCs |
-| 2 | `supabase/setup/marketplace_private_buckets.sql` | Creates missing application buckets and checks existing buckets are private |
-| 3 | `supabase/migrations/017_marketplace_storage_compatibility.sql` | Reconciles marketplace file references with the integrated processing pipeline |
-| 4 | `supabase/migrations/018_split_mentor_resource_buckets.sql` | Split image/PDF and MP4 uploads, preserving legacy locations and authorised reads |
-| 5 | `supabase/migrations/019_resource_storage_policy_helper_permission.sql` | Grants the authenticated policy helper permission required by file access |
-| 6 | `supabase/migrations/020_mentor_resource_previews.sql` | Safe mentor-card preview metadata, separate from protected content |
-| 7 | `supabase/migrations/021_expand_resource_categories.sql` | Adds software categories while preserving existing accepted values |
-| 8 | `supabase/migrations/022_focused_recommendation_relevance.sql` | Adds task-specific relevance scoring for resource recommendations |
-| 9 | `supabase/migrations/023_locked_task_recommendation_previews.sql` | Adds the metadata-only discovery RPC used by manual and stalled-task recommendations, including locked materials |
-| 10 | `supabase/migrations/024_automatic_project_status.sql` | Derives project status from eligible tasks and reconciles existing non-archived projects |
-| 11 | `supabase/migrations/025_recommendation_prerequisites.sql` | Ranks transferable and prerequisite materials using task-specific evidence |
-| 12 | `supabase/migrations/026_task_recommendation_checklist_context.sql` | Includes ordered checklist text in recommendation ranking and generation version checks |
+| 1 | `supabase/migrations/001_initial_schema.sql` | Integrated schema, authorization policies, tasks, marketplace, indexing and notifications |
+| 2 | `supabase/migrations/002_private_storage_buckets.sql` | Private application buckets |
+| 3 | `supabase/migrations/003_marketplace_storage_compatibility.sql` | Legacy marketplace Storage compatibility |
+| 4 | `supabase/migrations/004_split_mentor_resource_buckets.sql` | Split buckets, validated file access and authenticated parser permission |
+| 5 | `supabase/migrations/005_mentor_resource_previews.sql` | Authorized mentor previews |
+| 6 | `supabase/migrations/006_expand_resource_categories.sql` | Software resource categories |
+| 7 | `supabase/migrations/007_focused_recommendation_relevance.sql` | Focused resource ranking |
+| 8 | `supabase/migrations/008_locked_task_recommendation_previews.sql` | Locked resource discovery and safe metadata |
+| 9 | `supabase/migrations/009_automatic_project_status.sql` | Derived project status and one-time backfill |
+| 10 | `supabase/migrations/010_recommendation_prerequisites.sql` | Relevance and prerequisite matching |
+| 11 | `supabase/migrations/011_task_recommendation_checklist_context.sql` | Checklist-aware task version and ranking |
+| 12 | `supabase/migrations/012_mentorship_meet_links.sql` | Private meeting links for confirmed paid sessions |
+| 13 | `supabase/migrations/013_mentorship_booking_dates.sql` | Available dates and future slots today |
+| 14 | `supabase/migrations/014_task_progress_and_notification_updates.sql` | Task progress/checklist APIs and notification delete identity missing from the original snapshot |
 
-Migration `023` depends on `022`. Apply both before running the current recommendation functions. Run `024` once as one transaction during a quiet write window. It reconciles existing non-archived projects against non-archived tasks on non-archived boards. Empty projects become active. No Edge Function deployment is required for this change.
+### Upgrade an existing installation
 
-Apply migration `026` after `025`, then redeploy `recommend-resources` and `project-notification-generator` using the commands below. Refresh a saved recommendation set to use the latest task checklist. Existing resource embeddings can be reused.
-| 8 | `supabase/migrations/024_mentorship_meet_links.sql` | Stores private mentor Meet links and releases them to learners with confirmed, paid sessions |
-| 9 | `supabase/migrations/025_mentorship_booking_dates.sql` | Shows every available booking date from the mentor schedule, including future times today |
+The new numbers start a fresh-install history. Never replay the baseline or identify deployed SQL by its numeric prefix alone. SQL Editor runs may have no migration-history entry. Compare actual definitions, policies, triggers, ACLs and bucket configuration on a disposable copy before applying missing changes.
 
+| Original source | New version with the same effect |
+| --- | --- |
+| Combined schema and private bucket bootstrap | 001 and 002 |
+| Local 017, 018 + 019, 020, 021, 022, 023 | 003, 004, 005, 006, 007, 008 |
+| Local 024 automatic project status, 025 prerequisites, 026 checklist context | 009, 010, 011 |
+| Teammate 024 Meet links, 025 booking dates | 012, 013 |
+| Standalone task_meaningful_progress and notification_realtime_delete_filter | 014 |
 
-The combined baseline already represents the older integration stages, including extraction and task-list replacement. Do not follow it by replaying migrations `001`–`016`, the dated marketplace history, or all standalone project/task/notification scripts. Those files document prior stages and can overlap or supersede each other.
+A database verified through local commit db8b6ab needs 012 and 013 plus any missing effects of 014. A database with all SQL through teammate commit f7ebf2a (including old 022 and 023) needs 009–011 plus any missing effects of 014. If that installation followed the old teammate README and skipped 022 and 023, apply 007–011 in order plus any missing effects of 014. For mixed installations apply only the missing effects. If only the old 019 grant is missing, apply that single grant from 004. Do not repeat the project status backfill. Before switching a CLI-managed installation to the new numbers, reconcile its migration ledger separately after schema comparison and rehearsal on a copy. Preserve the original ledger and backup.
+
+Historical upgrade fixtures use Git history and require both parent commits, db8b6ab and f7ebf2a, in the checkout. Older applied changes can be inspected there without installing their superseded scripts. Configure cron and Edge Functions separately using the sections below. Resource ranking changes reuse existing resource embeddings.
 
 The baseline is **schema only**: it does not import Auth users, resource rows, Storage objects, bucket rows, secrets, Edge Functions or cron jobs. It requires Supabase's managed roles/schemas and extensions, including Vault, pg_cron, pg_net and pgvector; it is not a generic PostgreSQL restore script. Review any prerequisite/permission error rather than removing guards, RLS or constraints. A complete fresh hosted deployment has not been revalidated as part of writing this README.
 
@@ -421,8 +430,6 @@ Pop-Location
 
 These Node/PGlite fixtures use isolated in-memory database data; they are different from applying SQL to hosted Supabase. Run worker offline/native commands from section 8 separately. A successful Flutter build does not prove deployed RLS, email delivery, Gemini quota, scheduled execution, real private-file playback, or device push delivery.
 
-Latest local media validation: Flutter analysis and Android debug build passed; the full Flutter suite had **710 passing tests and 4 existing failing Mentor-card inline-preview tests** in `test/marketplace/mentor_video_access_test.dart`. Those tests expect preview UI absent from the current Mentor page. This is a known test/UI mismatch, not a requirement to disable paid access. Media smoke checks used local fixtures on an Android emulator; physical-device and hosted-service acceptance checks remain separate.
-
 ## 11. Troubleshooting
 
 | Symptom | Check |
@@ -430,7 +437,7 @@ Latest local media validation: Flutter analysis and Android debug build passed; 
 | “Connect your account service” | Missing/empty `config/supabase.json`, wrong key names, or absent Dart defines. Rebuild/restart after configuring. |
 | “Database error creating new user” | Inspect Auth/Postgres logs and `handle_new_account`/profile triggers; app signup supplies required name, birth-date and role metadata. Manual Dashboard creation must supply the expected metadata too. |
 | Saved Mentor role cannot publish | Verify the confirmed profile role, verified email, open-mentor triggers and `content_publishers`; inspect retained-tab refresh errors. Do not introduce qualification approval as a workaround. |
-| Upload/signing permission error | Check both bucket privacy settings, Storage policies, ownership/path references and migration 019's helper grant. |
+| Upload/signing permission error | Check both bucket privacy settings, Storage policies, ownership/path references and migration 004's helper grant. |
 | Private image/video unavailable | Recheck current entitlement/publication/moderation, file existence and stored bucket/path. Retry obtains a newly authorised URL. |
 | Player reports a missing native plugin | Stop the app and rebuild/reinstall; hot reload is insufficient. Also verify the MP4 encoding is supported on the target Android device. |
 | Analysis/recommendations stay empty | Check extraction queue, current file identity/version, worker process, Edge logs, cron/Vault names, Gemini quota and embedding readiness. No matching accessible resource is also a valid result. |
@@ -457,7 +464,7 @@ lib/
     notifications/             Inbox, preferences, permission onboarding and push
 supabase/
   marketplace_history/         Guarded integrated schema snapshot and historical references
-  migrations/                  Incremental SQL and historical feature migrations
+  migrations/                  Canonical fresh-install SQL (001 through 014)
   setup/                       Private bucket setup, audits and attachment normalization
   functions/                   Edge Functions and shared backend code
   tests/                       Isolated backend/SQL fixtures

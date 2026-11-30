@@ -1,19 +1,13 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 // Runs in isolated embedded PostgreSQL; never connects to live Supabase.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { generateNotifications } from "../functions/project-notification-generator/generator.ts";
 const { PGlite } = await import(
   process.env.PGLITE_MODULE || "@electric-sql/pglite"
 );
-const migration = await readFile(
-  new URL("../migrations/task_meaningful_progress.sql", import.meta.url),
-  "utf8",
-);
-const oldTimezone = await readFile(
-  new URL("../migrations/task_deadline_timezone.sql", import.meta.url),
-  "utf8",
-);
+const migration = await migrationSql("014_task_progress_and_notification_updates.sql");
+const oldTimezone = await migrationSql("task_deadline_timezone.sql");
 const candidate = oldTimezone.slice(
   oldTimezone.indexOf("create function public.notification_task_candidates("),
   oldTimezone.indexOf(
@@ -21,10 +15,7 @@ const candidate = oldTimezone.slice(
     oldTimezone.indexOf("create function public.notification_task_candidates("),
   ) + 4,
 );
-const original = await readFile(
-  new URL("../migrations/project_notification_generator.sql", import.meta.url),
-  "utf8",
-);
+const original = await migrationSql("project_notification_generator.sql");
 const enqueue = original.slice(
   original.indexOf(
     "create or replace function public.enqueue_app_notification(",

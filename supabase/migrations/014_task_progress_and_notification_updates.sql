@@ -1,5 +1,4 @@
--- Apply AFTER task_deadline_timezone.sql and the existing atomic write/milestone setup.
--- Uses existing tables, activity action values and RLS. No history is rewritten.
+-- Restore task progress APIs absent from the original combined schema snapshot.
 begin;
 do $prerequisites$
 begin
@@ -234,5 +233,6 @@ language sql stable security invoker set search_path=public,pg_temp set timezone
     and not coalesce(t.is_archived,false) and t.status<>'completed'
   order by t.id offset greatest(p_offset,0) limit least(greatest(p_limit,1),500);
 $$;
+alter table public.notifications replica identity full;
 commit;
 notify pgrst,'reload schema';

@@ -29,7 +29,7 @@ test('split buckets preserve existing files and exact private entitlements',asyn
  alter table learning_resources enable row level security;
  insert into storage.buckets values('mentor-reading-files','mentor-reading-files',false,52428800,array['application/pdf','image/png','image/jpeg']),('mentor-video-files','mentor-video-files',false,52428800,array['video/mp4']);`);
  // Exercise the real canonical payment/profile functions, not a permissive stub.
- const schema=await readFile(new URL('../marketplace_history/combined_schema_marketplace_profiles_v2.sql',import.meta.url),'utf8');
+ const schema=await readFile(new URL('../migrations/001_initial_schema.sql',import.meta.url),'utf8');
  for(const name of ['is_verified_account','can_author_content','is_student_account','is_content_publisher','has_mentor_library_access','can_read_mentor_resource']) {
    const match=schema.match(new RegExp(`CREATE OR REPLACE FUNCTION "public"\\."${name}"[\\s\\S]*?\\$\\$;`));
    assert.ok(match,name);await db.exec(match[0]);
@@ -49,10 +49,9 @@ test('split buckets preserve existing files and exact private entitlements',asyn
  }
  await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['mentor-reading-files',file(11,'mp4')]);
  const before=(await db.query('select id,bucket_id,name from storage.objects order by id')).rows;
- await db.exec(await readFile(new URL('../migrations/018_split_mentor_resource_buckets.sql',import.meta.url),'utf8'));
- // Match the deployed backend-only parser ACL (the old fixture defaulted PUBLIC).
+ // Reproduce the pre-split parser ACL before exercising the full split migration.
  await db.exec('revoke execute on function public.resource_analysis_storage_key(text) from public,anon,authenticated');
- await db.exec(await readFile(new URL('../migrations/019_resource_storage_policy_helper_permission.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/004_split_mentor_resource_buckets.sql',import.meta.url),'utf8'));
  const run=async(user,sql,args=[],role='authenticated')=>{
    await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub','${user??''}',false)`);
    try{return await db.query(sql,args);}finally{await db.exec('reset role');}

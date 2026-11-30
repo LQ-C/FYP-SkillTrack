@@ -1,10 +1,10 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis'];
-const migrations=await Promise.all(names.map(name=>readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8')));
-const scheduler=await readFile(new URL('../migrations/007_resource_analysis_scheduler.sql',import.meta.url),'utf8');
+const migrations=await Promise.all(names.map(name=>migrationSql(`${name}.sql`)));
+const scheduler=await migrationSql('007_resource_analysis_scheduler.sql');
 const resource='10000000-0000-0000-0000-000000000001',owner='20000000-0000-0000-0000-000000000001',object='30000000-0000-0000-0000-000000000001';
 const url='https://example.supabase.co/storage/v1/object/public/videos/a.mp4';
 async function setup(t,installQueue=true){

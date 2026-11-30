@@ -1,3 +1,4 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -6,8 +7,8 @@ import {focusedSignals,focusedScore,RELEVANCE_RULES} from '../functions/_shared/
 import relevanceCases from './fixtures/recommendation_relevance_cases.json' with {type:'json'};
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const {vector}=await import(process.env.PGVECTOR_MODULE || '@electric-sql/pglite-pgvector');
-const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis','009_semantic_resource_recommendations','010_manual_task_recommendations','022_focused_recommendation_relevance'];
-const migrations=await Promise.all(names.map(name=>readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8')));
+const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis','009_semantic_resource_recommendations','010_manual_task_recommendations','007_focused_recommendation_relevance'];
+const migrations=await Promise.all(names.map(name=>migrationSql(`${name}.sql`)));
 const owner='10000000-0000-0000-0000-000000000001', stranger='10000000-0000-0000-0000-000000000002';
 const task='20000000-0000-0000-0000-000000000001', project='30000000-0000-0000-0000-000000000001', board='40000000-0000-0000-0000-000000000001';
 const relevant='50000000-0000-0000-0000-000000000001',unrelated='50000000-0000-0000-0000-000000000002';
@@ -204,10 +205,10 @@ async function notificationSetup(t) {
  insert into auth.users values('${owner}','owner@example.test','{}','{}'),('${stranger}','other@example.test','{}','{}');
  insert into profiles values('${owner}'),('${stranger}');
  alter table kanban_tasks add column stalled_at timestamptz default now(), add column stagnation_score integer default 70;`);
- await db.exec(await readFile(new URL('../migrations/in_app_notifications.sql',import.meta.url),'utf8'));
- const generator=await readFile(new URL('../migrations/project_notification_generator.sql',import.meta.url),'utf8');
+ await db.exec(await migrationSql('in_app_notifications.sql'));
+ const generator=await migrationSql('project_notification_generator.sql');
  await db.exec(generator.slice(generator.indexOf('create or replace function public.enqueue_app_notification('),generator.indexOf('revoke all on function public.notification_project_candidates')));
- await db.exec(await readFile(new URL('../migrations/011_stalled_resource_notifications.sql',import.meta.url),'utf8'));
+ await db.exec(await migrationSql('011_stalled_resource_notifications.sql'));
  await source(db);await save(db,await claim(db));
  const episode=(await db.query('select stalled_at from kanban_tasks')).rows[0].stalled_at;
  const ctx=(await db.query('select * from recommendation_load_owned_task($1,$2)',[task,owner])).rows[0];
@@ -287,7 +288,7 @@ test('failed notification insert rolls back and the same episode retries once; c
 async function persistentSetup(t) {
  const f=await notificationSetup(t);const {db}=f;
  for(const name of ['012_task_resource_bookmarks','013_resource_extractions','014_resource_image_analysis','015_persistent_task_recommendations'])
-  await db.exec(await readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8'));
+  await db.exec(await migrationSql(`${name}.sql`));
  await readerPolicy(db);
  const begin=async(mode='manual',user=owner)=>(await db.query('select begin_task_recommendations($1,$2,$3) result',[task,user,mode])).rows[0].result;
  const complete=async(token,sources=[{resource_id:relevant,source_version:f.version}],user=owner)=>(await db.query("select complete_task_recommendations($1,$2,$3,$4,'gte-small','skilltrack-v1-chunk400-mean-l2') result",[task,user,token,JSON.stringify(sources)])).rows[0].result;
@@ -464,17 +465,17 @@ async function lockedSetup(t) {
  insert into content_publishers values('${mentor}'); insert into tutor_profiles values('${mentor}',true);
  update learning_resources set author_id='${mentor}',body='PROTECTED_BODY',external_url='https://private.example/file';
  drop policy fixture_owner_read on learning_resources;`);
- const schema=await readFile(new URL('../marketplace_history/combined_schema_marketplace_profiles_v2.sql',import.meta.url),'utf8');
+ const schema=await readFile(new URL('../migrations/001_initial_schema.sql',import.meta.url),'utf8');
  for(const name of ['is_verified_account','can_author_content','is_student_account','is_content_publisher','has_mentor_library_access','can_read_mentor_resource']) {
   const definition=schema.match(new RegExp(`CREATE OR REPLACE FUNCTION "public"\\."${name}"[\\s\\S]*?\\$\\$;`));
   assert.ok(definition,name); await db.exec(definition[0]);
  }
  await db.exec(`create policy actual_paid_access on learning_resources for select to authenticated using(can_read_mentor_resource(author_id,status,moderation_hidden));`);
  await analyse(db);await save(db,await claim(db));
- await db.exec(await readFile(new URL('../migrations/023_locked_task_recommendation_previews.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../migrations/025_recommendation_prerequisites.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/008_locked_task_recommendation_previews.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/010_recommendation_prerequisites.sql',import.meta.url),'utf8'));
  await db.exec('create table task_checklist_items(id uuid primary key default gen_random_uuid(),task_id uuid not null references kanban_tasks(id),title varchar(300) not null,position integer not null,is_completed boolean default false)');
- await db.exec(await readFile(new URL('../migrations/026_task_recommendation_checklist_context.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/011_task_recommendation_checklist_context.sql',import.meta.url),'utf8'));
  const version=(await db.query('select source_version from resource_embeddings')).rows[0].source_version;
  const previews=(user=owner,ids=null)=>db.query('select * from recommendation_previews_for_recipient($1,$2,$3)',[task,user,ids]);
  const complete=(token,sources=[{resource_id:relevant,source_version:version}])=>db.query("select complete_task_recommendations($1,$2,$3,$4,'gte-small','skilltrack-v1-chunk400-mean-l2') result",[task,owner,token,JSON.stringify(sources)]);

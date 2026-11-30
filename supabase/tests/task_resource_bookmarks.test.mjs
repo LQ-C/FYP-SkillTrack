@@ -1,5 +1,5 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const id=n=>`00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
@@ -20,7 +20,7 @@ test('task bookmarks preserve ownership, current access and retry safety',async 
  insert into kanban_boards(id,project_id) values('${id(2)}','${id(1)}');
  insert into kanban_tasks(id,board_id) values('${id(3)}','${id(2)}'),('${id(4)}','${id(2)}');
  insert into learning_resources values('${id(5)}','Current title','Summary','Video','published',false,true);`);
- await db.exec(await readFile(new URL('../migrations/012_task_resource_bookmarks.sql',import.meta.url),'utf8'));
+ await db.exec(await migrationSql('012_task_resource_bookmarks.sql'));
  const run=async(sql,args=[],owner=id(10))=>{
  await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${owner}',false)`);
  try{return await db.query(sql,args);}finally{await db.exec('reset role');}

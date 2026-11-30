@@ -1,10 +1,10 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const {vector}=await import(process.env.PGVECTOR_MODULE || '@electric-sql/pglite-pgvector');
 const names=['001_video_transcription','002_video_transcription_discovery','003_consolidate_video_transcripts','004_simplify_video_transcripts','005_save_resource_analysis','006_resource_analysis_queue','008_automatic_resource_analysis','009_semantic_resource_recommendations','010_manual_task_recommendations'];
-const migrations=await Promise.all(names.map(name=>readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8')));
+const migrations=await Promise.all(names.map(name=>migrationSql(`${name}.sql`)));
 const owner='10000000-0000-0000-0000-000000000001', stranger='10000000-0000-0000-0000-000000000002';
 const task='20000000-0000-0000-0000-000000000001', project='30000000-0000-0000-0000-000000000001', board='40000000-0000-0000-0000-000000000001';
 const relevant='50000000-0000-0000-0000-000000000001',unrelated='50000000-0000-0000-0000-000000000002';
@@ -27,7 +27,7 @@ async function setup(t){
  return db;
 }
 
-const upgrade=(await Promise.all(['013_resource_extractions','014_resource_image_analysis'].map(name=>readFile(new URL(`../migrations/${name}.sql`,import.meta.url),'utf8')))).join('\n');
+const upgrade=(await Promise.all(['013_resource_extractions','014_resource_image_analysis'].map(name=>migrationSql(`${name}.sql`)))).join('\n');
 const file='60000000-0000-0000-0000-000000000001';
 const url='https://example.supabase.co/storage/v1/object/authenticated/videos/a.mp4';
 async function video(db){

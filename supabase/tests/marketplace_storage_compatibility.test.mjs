@@ -13,7 +13,7 @@ test('marketplace compatibility preserves file ownership and extraction provenan
  create table learning_resources(id uuid primary key,author_id uuid,kind text,body text default '',external_url text,attachment_path text,status text default 'published',moderation_hidden boolean default false, constraint resource_link check(true));
  create table storage.objects(id uuid primary key,bucket_id text,name text,version text,metadata jsonb,updated_at timestamptz);
  create table resource_extractions(id uuid primary key default gen_random_uuid(),resource_id text,source_file_id text,source_version text,storage_bucket text,storage_path text,extraction_type text,unique(resource_id,source_file_id,source_version));`);
- await db.exec(await readFile(new URL('../migrations/017_marketplace_storage_compatibility.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/003_marketplace_storage_compatibility.sql',import.meta.url),'utf8'));
  const owner='00000000-0000-4000-8000-000000000001';
  const rid='00000000-0000-4000-8000-000000000002';
  const path=owner+'/0123456789abcdef0123456789abcdef.pdf';

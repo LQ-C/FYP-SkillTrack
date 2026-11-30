@@ -1,9 +1,9 @@
+import { migrationSql } from './fixtures/migration_sql.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
-const migration=await readFile(new URL('../migrations/005_save_resource_analysis.sql',import.meta.url),'utf8');
-const consolidation=await readFile(new URL('../migrations/003_consolidate_video_transcripts.sql',import.meta.url),'utf8');
+const migration=await migrationSql('005_save_resource_analysis.sql');
+const consolidation=await migrationSql('003_consolidate_video_transcripts.sql');
 const start=consolidation.indexOf('create function public.read_ready_video_transcript(');
 const reader=consolidation.slice(start,consolidation.indexOf('alter table public.video_transcripts enable row level security;',start));
 const owner='20000000-0000-0000-0000-000000000001';

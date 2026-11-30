@@ -1,4 +1,4 @@
-> For the new **SkillTrack - final** checkout, current native verification and startup instructions are in [WORKER_VERIFICATION.md](../../../docs/WORKER_VERIFICATION.md). The older paths and rollout notes below are historical context.
+> For the new **SkillTrack - final** checkout, current native verification and startup instructions are in [the root README](../../../README.md#8-set-up-the-local-extraction-worker). The older paths and rollout notes below are historical context.
 
 > Updated extraction flow: see `workers/content_analysis/EXTRACTION_ROLLOUT.md`
 > from the repository root. Migration 013 unifies video and private Reading PDFs.
@@ -12,7 +12,7 @@ This Windows worker downloads an authorized marketplace video from Supabase Stor
 
 The project owner confirmed the existing `public.learning_resources` contract: UUID `id`, text `kind`, `status` and `external_url`, and non-null boolean `moderation_hidden`. Its base DDL and a resource-file table are absent from this checkout. Discovery uses the current Storage URL setup and does not create or alter marketplace tables.
 
-Migration order is `001_video_transcription.sql`, `002_video_transcription_discovery.sql`, `003_consolidate_video_transcripts.sql`, then `004_simplify_video_transcripts.sql` in `../../../../supabase/migrations/`. Apply only the migrations not already installed. Stop all worker processes/discovery and take a backup before upgrading. Migration 003 copies every queue row and verifies the copy before removing the jobs table. Migration 004 removes job_id, queued_at, completed_at and max_attempts, replaces the legacy worker RPCs and returns video_transcripts.id as the sole work identifier. Start the updated worker only after 004 commits. Old worker processes must not run against the simplified schema.
+Fresh databases use the numbered sequence in the root README. Existing installations should follow its upgrade mapping. The baseline contains the consolidated transcription queue and worker RPCs.
 
 The final table holds file identity, Storage location, nullable transcript_text, language, segments, status, attempt_count, claim_token, lease_expires_at, next_attempt_at, error_code, created_at and updated_at. Existing transcript UUIDs, content and created_at stay intact. Unfinished work remains as pending/processing/failed rows with NULL text. Active tokens, leases and retry counts survive; after a worker restart, an abandoned processing row is eligible again when its lease expires. Removed auxiliary timestamps and custom per-row retry limits are intentionally discarded. The server policy is now three attempts, including the first attempt. Existing failed rows stay failed, pending rows already at the limit become failed, and processing rows at the limit can finish before their lease expires.
 

@@ -1,14 +1,14 @@
-# Locked task recommendations (migration 023)
+# Locked task recommendations (migration 008)
 
 ## Behavior and boundaries
 
 Recommendation generation now discovers eligible preview metadata for the owned
 task, including mentors whose materials the student has not purchased. Migration
-022's focused semantic/objective ranking, thresholds and three-result maximum are
+007's focused semantic/objective ranking, thresholds and three-result maximum are
 unchanged. Empty results are valid. The service uses protected analysis/vector
 sources internally without exposing them to students.
 
-The preview contract follows existing migration 020: published, non-hidden
+The preview contract follows existing migration 005: published, non-hidden
 resources from content publishers whose mentor profile is listed (or the owner).
 Title, resource type, author ID/name and at most 500 characters of the published
 summary are approved preview fields under that existing contract. There is no
@@ -56,8 +56,8 @@ grants or embedding changes. No reindexing is required.
 
 ## Rollout (not executed)
 
-1. Confirm the integrated target has migration 022 (and its prerequisites). Review
-   and apply **only** `supabase/migrations/023_locked_task_recommendation_previews.sql`
+1. Confirm the integrated target has migration 007 (and its prerequisites). Review
+   and apply **only** `supabase/migrations/008_locked_task_recommendation_previews.sql`
    through SQL Editor/the established migration process. Do not replay all historical
    or standalone setup migrations. It adds private preview helpers and replaces
    matching, saved-set read/completion and stalled-notification validation RPCs.
@@ -71,7 +71,7 @@ grants or embedding changes. No reindexing is required.
 
    Keep the existing withSupabase user validation and scheduler-secret validation.
    No new secrets, cron jobs, resource-analysis deployment or re-embedding are
-   needed for this change. If 022's rollout is still pending, follow its guide first.
+   needed for this change. If 007's rollout is still pending, follow its guide first.
 3. Rebuild/update the Flutter client **after** the backend rollout:
 
    ```powershell
@@ -84,7 +84,7 @@ grants or embedding changes. No reindexing is required.
    Older clients ignore the new access fields and cannot display the new unlock
    action, so update clients together with the rollout. Full-content RLS still
    rejects unpaid reads on an older client. The updated client requires explicit
-   backend access/mentor metadata; it fails safely if used before migration 023.
+   backend access/mentor metadata; it fails safely if used before migration 008.
 4. Existing saved sets are preserved. Explicitly refresh a task to discover
    additional unpaid resources; reopen to recheck their current eligibility/access.
    Verify the mentor price and purchase scope before confirming any checkout.
@@ -129,7 +129,7 @@ Flutter:
 - `lib/app/router/app_router.dart`, `lib/core/errors/app_exception.dart`
 
 Backend:
-- `supabase/migrations/023_locked_task_recommendation_previews.sql`
+- `supabase/migrations/008_locked_task_recommendation_previews.sql`
 - `supabase/functions/_shared/recommendations/recommend.ts`, `persistence.ts`
 - `supabase/functions/recommend-resources/store.ts`, `handler.ts`, `index.ts`
 - `supabase/functions/project-notification-generator/recommendations.ts`
