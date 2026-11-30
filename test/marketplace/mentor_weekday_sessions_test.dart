@@ -11,30 +11,20 @@ MentorSlot slot(String id, DateTime start) => MentorSlot.fromJson({
 });
 
 void main() {
-  test('shows weekdays once and keeps the earliest actual booking slot', () {
+  test('groups all dates under their weekdays and orders slots by time', () {
     final monday = DateTime(2026, 11, 9, 9);
     final sessions = [
       slot('later-monday', monday.add(const Duration(days: 7))),
       slot('tuesday', monday.add(const Duration(days: 1))),
-      slot('later-tuesday', monday.add(const Duration(days: 8))),
       slot('monday', monday),
       slot('same-day-later', monday.add(const Duration(hours: 2))),
     ];
-    expect(earliestSessionPerWeekday(sessions).map((s) => s.id), [
-      'monday',
-      'tuesday',
+    expect(sessionsByWeekday(sessions).map((day) => day.map((s) => s.id)), [
+      ['monday', 'same-day-later', 'later-monday'],
+      ['tuesday'],
     ]);
-    expect(sessions.length, 5);
+    expect(sessionsByWeekday([]), isEmpty);
   });
-
-  test(
-    'moves to the following week when the earlier session is unavailable',
-    () {
-      final next = slot('next-monday', DateTime(2026, 11, 16, 9));
-      expect(earliestSessionPerWeekday([next]).single, same(next));
-      expect(earliestSessionPerWeekday([]), isEmpty);
-    },
-  );
   testWidgets('shows the mentor’s hours and books the selected slot', (
     tester,
   ) async {
@@ -48,7 +38,7 @@ void main() {
     });
     final first = malaysiaSlot('seven', DateTime.utc(2026, 11, 8, 23));
     final second = malaysiaSlot('eight', DateTime.utc(2026, 11, 9));
-    expect(nearestWeekdayOptions([first, second]).single, [first, second]);
+    final nextWeek = malaysiaSlot('next-week', DateTime.utc(2026, 11, 16, 2));
     MentorSlot? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -59,7 +49,7 @@ void main() {
                 result = await showDialog<MentorSlot>(
                   context: context,
                   builder: (_) =>
-                      SessionBookingDialog(sessions: [first, second]),
+                      SessionBookingDialog(sessions: [first, second, nextWeek]),
                 );
               },
               child: Text(weekdaySessionTime(context, first, last: second)),
@@ -75,8 +65,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('8:00 AM–9:00 AM').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<DateTime>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('November 16, 2026').last);
+    await tester.pumpAndSettle();
+    expect(find.text('8:00 AM–9:00 AM'), findsNothing);
+    expect(find.text('10:00 AM–11:00 AM'), findsOneWidget);
     await tester.tap(find.text('Confirm booking'));
     await tester.pumpAndSettle();
-    expect(result?.id, 'eight');
+    expect(result?.id, 'next-week');
   });
 }

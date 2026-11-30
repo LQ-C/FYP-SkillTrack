@@ -1,3 +1,4 @@
+import '../models/mentor_progression.dart';
 import '../models/tutor_models.dart';
 import 'dart:typed_data';
 import '../models/mentor_payment.dart';
@@ -27,6 +28,7 @@ abstract class TutorRepository {
   Future<bool> learnerLibraryAccess(String learnerId);
   Future<void> setLearnerLibraryAccess(String learnerId, bool grant);
   Future<void> publishWithSchedule({
+    String? meetUrl,
     required String headline,
     required String expertise,
     required String experience,
@@ -51,6 +53,15 @@ abstract class TutorRepository {
   Future<void> review(String requestId, int rating, String review);
 }
 
+abstract interface class MentorProgressionSource {
+  Future<MentorProgression> recommendNextMentors();
+}
+
 abstract interface class TutorSessionSource {
   Stream<String?> get userChanges;
+}
+
+abstract interface class MentorshipMeetingSource {
+  Future<List<MentorshipMeeting>> upcomingMeetings();
+  Future<Uri?> meetingLink(String requestId);
 }

@@ -30,7 +30,8 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
   String? selectedHeadline;
   final expertise = TextEditingController(),
       experience = TextEditingController(),
-      credential = TextEditingController();
+      credential = TextEditingController(),
+      meetLink = TextEditingController();
   bool busy = false, dirty = false;
   String? error;
   late List<WeeklyAvailability> availability;
@@ -44,6 +45,7 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
     expertise.text = widget.profile.expertise;
     experience.text = widget.profile.experience;
     credential.text = widget.profile.credentialUrl;
+    meetLink.text = widget.profile.meetUrl;
     availability = List.of(widget.profile.availability);
     utcOffsetMinutes =
         widget.profile.utcOffsetMinutes ??
@@ -52,7 +54,7 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
 
   @override
   void dispose() {
-    for (final c in [expertise, experience, credential]) {
+    for (final c in [expertise, experience, credential, meetLink]) {
       c.dispose();
     }
     super.dispose();
@@ -71,6 +73,7 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
         expertise: expertise.text.trim(),
         experience: experience.text.trim(),
         credentialUrl: credential.text.trim(),
+        meetUrl: meetLink.text.trim(),
         preferences: '',
         availability: availability,
         utcOffsetMinutes: utcOffsetMinutes,
@@ -119,6 +122,7 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
     int max, {
     int minimum = 3,
     int lines = 1,
+    String? helperText,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: TextFormField(
@@ -128,6 +132,8 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
       maxLines: lines,
       decoration: InputDecoration(
         labelText: label,
+        helperText: helperText,
+        helperMaxLines: 3,
         alignLabelWithHint: lines > 1,
       ),
       validator: (v) => contentText(v, label, minimum, max),
@@ -185,7 +191,16 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
                           }),
                   ),
                   const SizedBox(height: 16),
-                  field(expertise, 'Areas of expertise', 500, lines: 3),
+                  field(
+                    expertise,
+                    'Areas of expertise',
+                    500,
+                    lines: 3,
+                    helperText:
+                        'For mentor recommendations, list one skill and '
+                        'level per line, e.g. Mobile App Design - Intermediate. '
+                        'Use Beginner, Intermediate, or Advanced.',
+                  ),
                   TextFormField(
                     controller: credential,
                     enabled: !busy,
@@ -196,6 +211,28 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
                       helperText: 'Use an HTTPS portfolio link.',
                     ),
                     validator: (v) => contentLink(v, required: false),
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: meetLink,
+                    enabled: !busy,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Google Meet link',
+                      helperText:
+                          'Visible to learners with confirmed, paid sessions.',
+                      helperMaxLines: 2,
+                    ),
+                    validator: (value) {
+                      final url = value?.trim() ?? '';
+                      if (url.isEmpty ||
+                          RegExp(
+                            r'^https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}$',
+                          ).hasMatch(url)) {
+                        return null;
+                      }
+                      return 'Enter a Google Meet link like https://meet.google.com/abc-defg-hij.';
+                    },
                   ),
                   const SizedBox(height: 16),
                   Text(

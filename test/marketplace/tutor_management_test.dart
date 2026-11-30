@@ -109,6 +109,7 @@ class MemoryTutors implements TutorRepository {
   TutorProfile profileData() => tutorProfile('unsubmitted');
   @override
   Future<void> publishWithSchedule({
+    String? meetUrl,
     required String headline,
     required String expertise,
     required String experience,

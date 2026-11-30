@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skilltrack/features/dashboard/views/home_screen.dart';
+import 'package:skilltrack/features/tutor_management/models/mentor_progression.dart';
+import 'package:skilltrack/features/tutor_management/repositories/tutor_repository.dart';
 import 'package:skilltrack/features/tutor_management/views/explore_mentors_screen.dart';
 import 'package:skilltrack/features/tutor_management/views/mentor_detail_screen.dart';
 import 'tutor_management_test.dart' show MemoryTutors, tutorProfile;
@@ -58,6 +60,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('next-level recommendations open the mentor booking profile', (
+    tester,
+  ) async {
+    final repository = _ProgressionTutors()
+      ..accountRole = 'student'
+      ..userId = 'student';
+    await tester.pumpWidget(
+      MaterialApp(home: ExploreMentorsScreen(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.text('Find next-level mentors');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Mobile App Design (beginner)'), findsOneWidget);
+    final match = find.text('Mobile UI Design · intermediate');
+    expect(match, findsOneWidget);
+    await tester.ensureVisible(match);
+    await tester.tap(match);
+    await tester.pumpAndSettle();
+    expect(find.byType(MentorDetailScreen), findsOneWidget);
+  });
+
   testWidgets('mentor cannot load the directory from Explore', (tester) async {
     final repository = MemoryTutors();
     await tester.pumpWidget(
@@ -94,4 +121,22 @@ void main() {
     expect(find.text('Publish my mentor profile'), findsNothing);
     expect(find.text('Search names or skills'), findsOneWidget);
   });
+}
+
+class _ProgressionTutors extends MemoryTutors
+    implements MentorProgressionSource {
+  @override
+  Future<MentorProgression> recommendNextMentors() async =>
+      MentorProgression.fromJson({
+        'status': 'ready',
+        'skill': 'Mobile App Design',
+        'previousLevel': 'beginner',
+        'targetLevel': 'intermediate',
+        'matches': [
+          {
+            'mentorId': (await directory()).single.id,
+            'skill': 'Mobile UI Design',
+          },
+        ],
+      });
 }

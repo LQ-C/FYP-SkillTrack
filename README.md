@@ -126,6 +126,9 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 Migration `023` depends on `022`. Apply both before running the current recommendation functions. Run `024` once as one transaction during a quiet write window. It reconciles existing non-archived projects against non-archived tasks on non-archived boards. Empty projects become active. No Edge Function deployment is required for this change.
 
 Apply migration `026` after `025`, then redeploy `recommend-resources` and `project-notification-generator` using the commands below. Refresh a saved recommendation set to use the latest task checklist. Existing resource embeddings can be reused.
+| 8 | `supabase/migrations/024_mentorship_meet_links.sql` | Stores private mentor Meet links and releases them to learners with confirmed, paid sessions |
+| 9 | `supabase/migrations/025_mentorship_booking_dates.sql` | Shows every available booking date from the mentor schedule, including future times today |
+
 
 The combined baseline already represents the older integration stages, including extraction and task-list replacement. Do not follow it by replaying migrations `001`–`016`, the dated marketplace history, or all standalone project/task/notification scripts. Those files document prior stages and can overlap or supersede each other.
 
@@ -187,6 +190,7 @@ Deploy the functions used by the current integrated flows:
 ```powershell
 npx --yes supabase@3.1.0 functions deploy generate-project-tasks --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
 npx --yes supabase@3.1.0 functions deploy recommend-resources --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
+npx --yes supabase@3.1.0 functions deploy recommend-next-mentors --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
 npx --yes supabase@3.1.0 functions deploy resource-analysis-queue --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
 npx --yes supabase@3.1.0 functions deploy project-notification-generator --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
 npx --yes supabase@3.1.0 functions deploy project-push-notification-dispatcher --remote=YOUR_PROJECT_REF --use-api --no-verify-jwt
@@ -194,6 +198,8 @@ npx --yes supabase@3.1.0 functions deploy delete-account --remote=YOUR_PROJECT_R
 ```
 
 `--no-verify-jwt` disables the gateway check, not application authorization. Task generation/recommendations validate the user in their middleware; account deletion validates the caller/password; schedulers and push use their dedicated shared-secret headers. Do not remove those checks. `supabase/config.toml` also records gateway settings for the scheduler, recommendation and push endpoints.
+
+In **Explore**, select **Find next-level mentors** to get suggestions based on the latest completed session. In **Areas of expertise**, mentors can list one offering per line, such as `Mobile App Design - Beginner`. The function uses the server-side `GEMINI_API_KEY` for similar skill names. Exact skill matches also work when Gemini is unavailable.
 
 `register-mentor` and `mentor-payments` are retained implementations but are not prerequisites for the current app signup/open-role and demo-checkout flows. Do not enable a different historical workflow as part of basic setup.
 

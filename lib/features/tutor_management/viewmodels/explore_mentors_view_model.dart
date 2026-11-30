@@ -2,6 +2,7 @@ import '../../profile/repositories/profile_repository.dart';
 import 'dart:async';
 import '../../../core/utils/view_model.dart';
 import '../../../core/utils/debug_timing.dart';
+import '../models/mentor_progression.dart';
 import '../models/tutor_models.dart';
 import '../repositories/tutor_repository.dart';
 import 'tutor_view_model.dart';
@@ -31,6 +32,9 @@ class ExploreMentorsViewModel extends ViewModel {
     _pending = null;
     update(() {
       role = null;
+      progression = null;
+      progressionLoading = false;
+      progressionError = false;
       mentors = [];
       ownProfile = null;
       hasLoaded = false;
@@ -51,6 +55,39 @@ class ExploreMentorsViewModel extends ViewModel {
   bool loading = true, hasLoaded = false;
   List<Mentor> mentors = [];
   TutorProfile? ownProfile;
+  MentorProgression? progression;
+  bool progressionLoading = false, progressionError = false;
+  bool get supportsProgression => repository is MentorProgressionSource;
+
+  Future<void> recommendNextMentors() async {
+    final source = repository;
+    if (source is! MentorProgressionSource ||
+        !current ||
+        role != 'student' ||
+        progressionLoading ||
+        loading) {
+      return;
+    }
+    final owner = _owner;
+    final generation = _version;
+    bool valid() => current && owner == _owner && generation == _version;
+    update(() {
+      progressionLoading = true;
+      progressionError = false;
+      progression = null;
+    });
+    try {
+      final result = await (source as MentorProgressionSource)
+          .recommendNextMentors()
+          .timeout(const Duration(seconds: 45));
+      if (valid()) update(() => progression = result);
+    } catch (_) {
+      if (valid()) update(() => progressionError = true);
+    } finally {
+      if (valid()) update(() => progressionLoading = false);
+    }
+  }
+
   bool get current {
     try {
       return isActive && _owner != null && repository.userId == _owner;
@@ -84,6 +121,9 @@ class ExploreMentorsViewModel extends ViewModel {
     update(() {
       loading = true;
       error = null;
+      progression = null;
+      progressionLoading = false;
+      progressionError = false;
     });
     try {
       final accountRole = await debugTimed(
