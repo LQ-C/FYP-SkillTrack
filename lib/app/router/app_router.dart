@@ -1,3 +1,4 @@
+import '../../features/ai_task_generation/widgets/initial_generation_status.dart';
 import '../widgets/unsaved_changes_guard.dart';
 import '../../features/task_calendar/repositories/task_calendar_repository.dart';
 import '../../features/task_calendar/viewmodels/task_calendar_view_model.dart';
@@ -241,6 +242,7 @@ class AppRouter {
       case AppRoutes.createProject:
         page = CreateProjectScreen(
           repository: projectRepository,
+          resumeGeneration: arguments == true,
           generationRepository: taskGenerationRepository,
         );
       case AppRoutes.generatedTaskPreview:
@@ -360,9 +362,13 @@ class AppRouter {
       ).pushNamed<void>('/resources/details', arguments: id);
 
   static Future<ProjectWithProgress?> createProject(
-    BuildContext context,
-  ) async =>
-      (await Navigator.of(context).pushNamed<dynamic>(AppRoutes.createProject))
+    BuildContext context, {
+    bool resumeGeneration = false,
+  }) async =>
+      (await Navigator.of(context).pushNamed<dynamic>(
+            AppRoutes.createProject,
+            arguments: resumeGeneration,
+          ))
           as ProjectWithProgress?;
 
   static Future<ProjectWithProgress?> generatedTaskPreview(
@@ -470,6 +476,12 @@ class AppRouter {
 
   static Future<void> notificationPreferences(BuildContext context) =>
       Navigator.of(context).pushNamed<void>(AppRoutes.notificationPreferences);
+
+  static Future<void> returnToCreation(BuildContext context) =>
+      UnsavedChangesGuard.returnTo(
+        Navigator.of(context),
+        (route) => route.settings.name == AppRoutes.createProject,
+      );
 
   static void projectDashboard(BuildContext context) =>
       UnsavedChangesGuard.returnTo(
@@ -639,7 +651,7 @@ class _BoardRouteState extends State<_BoardRoute> {
   }
 
   @override
-  Widget build(BuildContext context) => ScaffoldMessenger(
+  Widget build(BuildContext context) => GenerationFeedbackMessenger(
     child: KanbanBoardScreen(
       viewModel: _model,
       appendViewModel: _append,
@@ -827,7 +839,7 @@ class _TaskDetailsRouteState extends State<_TaskDetailsRoute> {
       if (snapshot.hasError || _model.errorMessage != null || task == null) {
         return const _RouteUnavailable();
       }
-      return ScaffoldMessenger(
+      return GenerationFeedbackMessenger(
         child: Scaffold(
           appBar: AppBar(title: const Text('Task Details')),
           body: TaskDetailsSheet(

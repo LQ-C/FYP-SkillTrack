@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {querySignals,signals,scoreCandidate,jaccard} from '../functions/_shared/recommendations/semantic.js';
+import {buildTaskText,querySignals,signals,scoreCandidate,jaccard} from '../functions/_shared/recommendations/semantic.js';
 import {focusedSignals,focusedScore,RELEVANCE_RULES} from '../functions/_shared/recommendations/relevance.js';
 import relevanceCases from './fixtures/recommendation_relevance_cases.json' with {type:'json'};
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
@@ -344,7 +344,7 @@ test('saved reads enforce current visibility and ownership, and backend writes a
 
 
 test('focused evidence: SQL rules and normalization exactly mirror shared helpers',async t=>{
- const db=await setup(t);
+ const {db}=await lockedSetup(t);
  assert.deepEqual((await db.query('select recommendation_focus_rules() rules')).rows[0].rules,RELEVANCE_RULES);
  for(const text of [...relevanceCases.flatMap(c=>[c.task.title,c.task.description,c.resource.title,c.resource.summary,c.resource.keywords.join(' ')]),
   'React.js React Native JS TS Node.js postgres', 'Ｆｌｕｔｔｅｒ initialize', 'x '.repeat(4000)]) {
@@ -352,13 +352,13 @@ test('focused evidence: SQL rules and normalization exactly mirror shared helper
  }
 });
 
-test('25 calibrated positive/negative cases agree in shared scoring and real vector RPC',async t=>{
- const db=await setup(t);
+test('calibrated positive/negative cases agree in shared scoring and real vector RPC',async t=>{
+ const {db,mentor}=await lockedSetup(t);
  for(const c of relevanceCases){
   await db.exec('delete from resource_index; delete from learning_resources');
   await db.query('update kanban_tasks set title=$1,description=$2',[c.task.title,c.task.description]);
   await db.query(`insert into learning_resources(id,author_id,title,summary,category,body,tags,kind,external_url,status,moderation_hidden)
-   values($1,$2,$3,$4,'Programming','Fixture source text','{}','Article','','published',false)`,[relevant,owner,c.resource.title,c.resource.summary]);
+   values($1,$2,$3,$4,'Programming','Fixture source text','{}','Article','','published',false)`,[relevant,mentor,c.resource.title,c.resource.summary]);
   await analyse(db,relevant,c.resource.keywords);
   const job=await claim(db);
   const resource={...c.resource,...signals([c.resource.title,c.resource.summary,...c.resource.keywords,...c.resource.topic_tags].join(' '))};
@@ -472,6 +472,9 @@ async function lockedSetup(t) {
  await db.exec(`create policy actual_paid_access on learning_resources for select to authenticated using(can_read_mentor_resource(author_id,status,moderation_hidden));`);
  await analyse(db);await save(db,await claim(db));
  await db.exec(await readFile(new URL('../migrations/023_locked_task_recommendation_previews.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/025_recommendation_prerequisites.sql',import.meta.url),'utf8'));
+ await db.exec('create table task_checklist_items(id uuid primary key default gen_random_uuid(),task_id uuid not null references kanban_tasks(id),title varchar(300) not null,position integer not null,is_completed boolean default false)');
+ await db.exec(await readFile(new URL('../migrations/026_task_recommendation_checklist_context.sql',import.meta.url),'utf8'));
  const version=(await db.query('select source_version from resource_embeddings')).rows[0].source_version;
  const previews=(user=owner,ids=null)=>db.query('select * from recommendation_previews_for_recipient($1,$2,$3)',[task,user,ids]);
  const complete=(token,sources=[{resource_id:relevant,source_version:version}])=>db.query("select complete_task_recommendations($1,$2,$3,$4,'gte-small','skilltrack-v1-chunk400-mean-l2') result",[task,owner,token,JSON.stringify(sources)]);
@@ -543,4 +546,101 @@ test('locked stalled notifications retain safe titles and task recommendation de
  assert.equal(row.type,'LEARNING_RESOURCE_RECOMMENDATION');assert.equal(row.action_data.section,'learning_resources');
  assert.ok(!JSON.stringify(row).includes('PROTECTED'));assert.ok(!JSON.stringify(row).includes('private.example'));
  assert.equal((await db.query('select count(*)::int n from mentor_payments')).rows[0].n,0);
+});
+
+async function checklistContext(db, mode='manual', user=owner) {
+ return (await db.query('select * from recommendation_task_context($1,$2,$3)',[task,user,mode])).rows[0];
+}
+
+test('checklist context is ordered, bounded, owner-scoped and versioned independently of checkmarks',async t=>{
+ const {db,asUser}=await lockedSetup(t);
+ const read=()=>checklistContext(db);
+ const empty=await read();
+ assert.equal(empty.checklist_text,'');
+ assert.equal(buildTaskText(empty),buildTaskText({...empty,checklist_text:undefined}));
+ assert.equal(await checklistContext(db,'manual',stranger),undefined);
+ await assert.rejects(asUser('select * from recommendation_task_context($1,$2,$3)',[task,owner,'manual']),/permission denied/);
+ const insert=(id,title,position)=>db.query('insert into task_checklist_items(task_id,title,position) values($1,$2,$3)',[id,title,position]);
+ const otherTask='20000000-0000-0000-0000-000000000002', otherBoard='40000000-0000-0000-0000-000000000002', otherProject='30000000-0000-0000-0000-000000000002';
+ await db.query("insert into projects(id,owner_id,status) values($1,$2,'active')",[otherProject,stranger]);
+ await db.query('insert into kanban_boards(id,project_id) values($1,$2)',[otherBoard,otherProject]);
+ await db.query("insert into kanban_tasks(id,board_id,title,status,is_stalled) values($1,$2,'Different task','in_progress',false)",[otherTask,otherBoard]);
+ await insert(otherTask,'Other task private text',1);
+ assert.deepEqual((await db.query("select * from recommendation_task_context($1,$2,'manual')",[otherTask,owner])).rows,[]);
+ assert.deepEqual(await read(),empty);
+ await insert(task,'Second item',2);
+ const second=await read();
+ await insert(task,'First item',1);
+ const both=await read();
+ assert.equal(both.checklist_text,'First item\nSecond item');
+ assert.notEqual(both.source_version,second.source_version);
+ await db.exec('update task_checklist_items set is_completed=true');
+ assert.deepEqual(await read(),both);
+ await db.exec("update task_checklist_items set position=0 where title='Second item'");
+ const reordered=await read();
+ assert.equal(reordered.checklist_text,'Second item\nFirst item');
+ assert.notEqual(reordered.source_version,both.source_version);
+ await db.exec("delete from task_checklist_items where title='First item'");
+ assert.equal((await read()).source_version,second.source_version);
+ await db.exec("update task_checklist_items set title='Changed' where title='Second item'");
+ assert.notEqual((await read()).source_version,second.source_version);
+ await db.query("insert into task_checklist_items(task_id,title,position) select $1,repeat('x',300),n from generate_series(1,12) n",[task]);
+ const long=await read();
+ assert.equal(long.checklist_text.split('\n').length,10);
+ assert.equal(long.checklist_text.split('\n')[9].length,80);
+ await db.exec("update task_checklist_items set title='Beyond excerpt' where position=12");
+ const changed=await read();
+ assert.equal(changed.checklist_text,long.checklist_text);
+ assert.notEqual(changed.source_version,long.source_version);
+});
+
+test('checklist-only evidence feeds the embedding and both ranking modes; stale generation leaves saved set intact',async t=>{
+ const {db,mentor,previews,begin,complete,asUser,episode}=await lockedSetup(t);
+ await db.exec("update kanban_tasks set title='Implement user registration and login',description=''");
+ const lesson='50000000-0000-0000-0000-000000000099';
+ await source(db,lesson,'Supabase authentication',['supabase','authentication']);
+ await db.query('update learning_resources set author_id=$1 where id=$2',[mentor,lesson]);
+ await analyse(db,lesson,['supabase','authentication']);
+ const job=await claim(db);
+ await save(db,job);
+ const lessonVersion=job.source.source_version;
+ const ids=(await previews()).rows.map(r=>r.id);
+ const rank=async(ctx,mode)=>{
+   const q=querySignals(ctx);
+   return (await db.query("select resource_id,lexical_score from match_resource_embeddings($1,$2,$3,$4,$5,$6,'gte-small','skilltrack-v1-chunk400-mean-l2',$7::text[],$8::text[],$9::text[],$10::text[])",
+     [task,owner,mode,ctx.source_version,ids,vec(),q.keywords,q.topic_tags,q.frameworks,q.domains])).rows;
+ };
+ assert.deepEqual(await rank(await checklistContext(db),'manual'),[]);
+ await db.query("insert into task_checklist_items(task_id,title,position) values($1,'Integrate Supabase authentication client',0)",[task]);
+ const ctx=await checklistContext(db);
+ assert.match(buildTaskText(ctx),/Checklist: Integrate Supabase authentication client/);
+ assert.ok(querySignals(ctx).focus.technologies.includes('supabase'));
+ for(const mode of ['manual','automatic']){
+   assert.deepEqual(await checklistContext(db,mode),ctx);
+   const matches=await rank(ctx,mode);
+   assert.deepEqual(matches.map(x=>x.resource_id),[lesson]);
+   assert.equal(matches[0].lexical_score,scoreCandidate(querySignals(ctx),{title:'Supabase authentication',summary:'Learn layouts',keywords:['supabase','authentication']},1).lexical_score);
+ }
+ const initial=await begin('automatic');
+ assert.equal(initial.task_version,ctx.source_version);
+ await db.exec('update task_checklist_items set is_completed=true');
+ await complete(initial.token,[{resource_id:lesson,source_version:lessonVersion}]);
+ const saved=()=>asUser('select task_recommendations($1) result',[task]).then(r=>r.rows[0].result);
+ assert.equal((await saved()).generation_id,initial.token);
+ await db.query("insert into mentor_payments values($1,$2,'paid','materials')",[mentor,owner]);
+ await asUser('select set_task_resource_bookmark($1,$2,true)',[task,lesson]);
+ const refresh=await begin();
+ await db.exec("update task_checklist_items set title='Configure Firebase auth'");
+ assert.deepEqual(await rank(ctx,'manual'),[]);
+ await assert.rejects(complete(refresh.token,[]),/Stale recommendation generation/);
+ assert.equal((await saved()).generation_id,initial.token);
+ assert.equal((await begin('automatic')).cached,true);
+ await db.query('select enqueue_stalled_period_alert($1,$2,$3,$4,$5,$6) ok',[task,owner,episode,lesson,lessonVersion,ctx.source_version]);
+ assert.deepEqual((await db.query('select type from notifications')).rows,[{type:'STALLED_TASK'}]);
+ await db.query('select fail_task_recommendations($1,$2,$3)',[task,owner,refresh.token]);
+ const next=await begin();
+ assert.notEqual(next.task_version,ctx.source_version);
+ await complete(next.token,[]);
+ assert.deepEqual((await saved()).recommendations,[]);
+ assert.deepEqual((await db.query('select resource_id from task_resource_bookmarks where task_id=$1',[task])).rows,[{resource_id:lesson}]);
 });

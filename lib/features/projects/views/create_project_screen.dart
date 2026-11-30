@@ -1,5 +1,6 @@
 import '../../../app/widgets/unsaved_changes_guard.dart';
 import '../../ai_task_generation/widgets/initial_generation_status.dart';
+import '../../ai_task_generation/views/initial_generation_screen.dart';
 import '../../ai_task_generation/view_models/initial_generation_coordinator.dart';
 import 'package:flutter/material.dart';
 
@@ -20,10 +21,12 @@ class CreateProjectScreen extends StatefulWidget {
     required this.repository,
     this.generationRepository,
     this.project,
+    this.resumeGeneration = false,
   });
   final ProjectRepository repository;
   final TaskGenerationRepository? generationRepository;
   final LearningProject? project;
+  final bool resumeGeneration;
 
   @override
   State<CreateProjectScreen> createState() => _CreateProjectScreenState();
@@ -35,6 +38,7 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
   bool _initialized = false;
   late final TextEditingController _name, _description, _constraints;
   bool _previewOpen = false;
+  bool _showGeneration = false;
   bool _isPickingDate = false;
   bool _isLeaving = false;
 
@@ -46,7 +50,6 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     _coordinator = widget.project == null
         ? InitialGenerationScope.maybeOf(context)
         : null;
-    if (_coordinator != null) _coordinator!.createOpen = true;
     final project = widget.project;
     _model =
         _coordinator?.obtain() ??
@@ -55,6 +58,11 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
           original: project,
           generationRepository: widget.generationRepository,
         );
+    if (_coordinator != null) _coordinator!.createOpen = true;
+    _showGeneration =
+        _coordinator != null &&
+        (_model.isGeneratingTasks ||
+            (widget.resumeGeneration && _model.hasGenerationAttempt));
     _name = TextEditingController(text: project?.name ?? _model.draftName);
     _description = TextEditingController(
       text: project?.description ?? _model.draftDescription,
@@ -283,15 +291,33 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
         _model.isSaving) {
       return;
     }
-    _previewOpen = true;
     FocusScope.of(context).unfocus();
+    final request = _model.generateTaskPreview(
+      name: _name.text,
+      description: _description.text,
+      constraints: _constraints.text,
+    );
+    if (_coordinator != null && _model.isGeneratingTasks) {
+      setState(() => _showGeneration = true);
+      await request;
+      return;
+    }
+    final drafts = await request;
+    if (mounted && drafts != null) await _reviewPlan();
+  }
+
+  Future<void> _reviewPlan() async {
+    if (_previewOpen ||
+        _isLeaving ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        (_coordinator != null &&
+            (!identical(_coordinator!.model, _model) ||
+                !_coordinator!.active))) {
+      return;
+    }
+    _previewOpen = true;
+    setState(() => _showGeneration = false);
     try {
-      final drafts = await _model.generateTaskPreview(
-        name: _name.text,
-        description: _description.text,
-        constraints: _constraints.text,
-      );
-      if (!mounted || drafts == null || _coordinator != null) return;
       final result = await AppRouter.generatedTaskPreview(context, _model);
       if (mounted && result != null) {
         setState(() => _isLeaving = true);
@@ -304,6 +330,16 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final coordinator = _coordinator;
+    if (_showGeneration && coordinator != null) {
+      return InitialGenerationScreen(
+        coordinator: coordinator,
+        model: _model,
+        onReady: _reviewPlan,
+        onEdit: () => setState(() => _showGeneration = false),
+        onDiscard: _discardPlan,
+      );
+    }
     final editing = widget.project != null;
     final theme = Theme.of(context);
     return ListenableBuilder(
@@ -412,32 +448,12 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                                 ),
                               ),
                       ),
-                      if (_coordinator != null) ...[
-                        const Text(
-                          'You can leave this screen while tasks generate. This plan stays in memory while the app is running.',
+                      if (_coordinator != null &&
+                          _model.pendingGeneratedTasks.isNotEmpty)
+                        TextButton(
+                          onPressed: _previewOpen ? null : _reviewPlan,
+                          child: const Text('Review plan'),
                         ),
-                        if (_model.pendingGeneratedTasks.isNotEmpty)
-                          TextButton(
-                            onPressed: _previewOpen
-                                ? null
-                                : () async {
-                                    _previewOpen = true;
-                                    try {
-                                      final result =
-                                          await AppRouter.generatedTaskPreview(
-                                            context,
-                                            _model,
-                                          );
-                                      if (context.mounted && result != null) {
-                                        AppRouter.back(context, result);
-                                      }
-                                    } finally {
-                                      _previewOpen = false;
-                                    }
-                                  },
-                            child: const Text('Review plan'),
-                          ),
-                      ],
                       if (!editing) ...[
                         const SizedBox(height: 24),
                         ListenableBuilder(

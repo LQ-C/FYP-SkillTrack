@@ -52,10 +52,34 @@ class _MainModuleShellState extends State<MainModuleShell> {
     setState(() => selected = index);
   }
 
+  GenerationStatusNavigation? _navigation;
+  void _showProjects() => select(MainModulePage.projects.index);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _detachNavigation();
+    _navigation = InitialGenerationScope.navigationOf(context);
+    _navigation?.showProjects = _showProjects;
+  }
+
+  void _detachNavigation() {
+    if (_navigation?.showProjects == _showProjects) {
+      _navigation?.showProjects = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachNavigation();
+    super.dispose();
+  }
+
   Widget page(int index) {
     final m = widget.marketplace;
     if (index == 3) {
-      return ScaffoldMessenger(
+      return GenerationFeedbackMessenger(
+        tab: 3,
         child: ProjectDashboardScreen(
           projectRepository: widget.projectRepository,
           kanbanRepository: widget.kanbanRepository,
@@ -91,7 +115,7 @@ class _MainModuleShellState extends State<MainModuleShell> {
 
   @override
   Widget build(BuildContext context) {
-    InitialGenerationScope.navigationOf(context)?.shellTab(selected);
+    _navigation?.shellTab(selected);
     visited.add(selected);
     return NotificationBellScope(
       controller: widget.badgeController,

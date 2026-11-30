@@ -114,6 +114,7 @@ Deno.test("POST accepts only a UUID task_id, never caller content/owner/stalled 
     const body of [
       { task_id: "bad" },
       { task_id: id, title: "spoof" },
+      { task_id: id, checklist_text: "spoof" },
       { task_id: id, owner_id: "other" },
       { task_id: id, is_stalled: true },
       [],
@@ -442,7 +443,7 @@ Deno.test("store forwards the mode to both ownership and matching RPCs", async (
       return {
         abortSignal: () =>
           Promise.resolve({
-            data: name === "recommendation_load_owned_task" ? [task] : [],
+            data: name === "recommendation_task_context" ? [task] : [],
             error: null,
           }),
       };

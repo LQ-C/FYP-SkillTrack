@@ -4,6 +4,8 @@ import '../../projects/repositories/project_repository.dart';
 import '../../projects/viewmodels/create_project_view_model.dart';
 import '../repositories/ai_task_generation_repository.dart';
 
+typedef GenerationFeedback = ({int attempt, String? error});
+
 /// In-memory initial generation only. App/session owns the existing editor VM.
 class InitialGenerationCoordinator extends ChangeNotifier {
   InitialGenerationCoordinator(this.projects, this.generator)
@@ -48,7 +50,31 @@ class InitialGenerationCoordinator extends ChangeNotifier {
     )..addListener(_changed));
   }
 
-  void _changed() => notifyListeners();
+  int _attempt = 0;
+  bool _wasGenerating = false;
+  GenerationFeedback? _feedback;
+  bool _feedbackHandled = false;
+  bool get feedbackHandled => _feedbackHandled;
+  void acknowledge(GenerationFeedback event) {
+    if (feedback == event) _feedbackHandled = true;
+  }
+
+  GenerationFeedback? get feedback => visible ? _feedback : null;
+
+  void _changed() {
+    final m = _model!;
+    if (m.isGeneratingTasks && !_wasGenerating) {
+      _attempt++;
+      _feedback = null;
+      _feedbackHandled = false;
+    } else if (_wasGenerating && !m.isGeneratingTasks && visible) {
+      _feedback = (attempt: _attempt, error: m.errorMessage);
+    }
+    if (!visible) _feedback = null;
+    _wasGenerating = m.isGeneratingTasks;
+    notifyListeners();
+  }
+
   void syncSession() {
     if (_owner == projects.currentUserId) return;
     _clear();
@@ -78,6 +104,9 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   }
 
   void _clear() {
+    createOpen = false;
+    _feedback = null;
+    _wasGenerating = false;
     _model?.removeListener(_changed);
     _model?.dispose();
     _model = null;

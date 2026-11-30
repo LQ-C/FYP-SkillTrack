@@ -482,5 +482,137 @@
     },
     "expected": true,
     "similarity": 0.8
+  },
+  {
+    "name": "portable Maps prerequisite",
+    "task": {
+      "title": "Integrate Google Maps in Flutter",
+      "description": ""
+    },
+    "resource": {
+      "title": "Google Maps API-key setup",
+      "summary": "Create a key and restrict its use.",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": true
+  },
+  {
+    "name": "unknown stack synonym",
+    "task": {
+      "title": "Implement NebulaDB login",
+      "description": ""
+    },
+    "resource": {
+      "title": "NebulaDB sign-in",
+      "summary": "Authenticate a returning user.",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": true
+  },
+  {
+    "name": "unknown subject prerequisite",
+    "task": {
+      "title": "Configure ZephyrMesh packet tracing in Flutter",
+      "description": ""
+    },
+    "resource": {
+      "title": "ZephyrMesh packet tracing",
+      "summary": "Inspect a captured packet.",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": true
+  },
+  {
+    "name": "framework independent lesson",
+    "task": {
+      "title": "React Native navigation",
+      "description": ""
+    },
+    "resource": {
+      "title": "Navigation principles for React web",
+      "summary": "Framework agnostic navigation concepts",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": true
+  },
+  {
+    "name": "mobile overlap only",
+    "task": {
+      "title": "Configure Supabase client in Flutter",
+      "description": ""
+    },
+    "resource": {
+      "title": "Mobile development",
+      "summary": "Programming for mobile apps",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": false
+  },
+  {
+    "name": "unrelated unknown subject",
+    "task": {
+      "title": "Configure ZephyrMesh packet tracing",
+      "description": ""
+    },
+    "resource": {
+      "title": "PostgreSQL setup",
+      "summary": "Configure a database.",
+      "keywords": [],
+      "topic_tags": [
+        "mobile development"
+      ]
+    },
+    "similarity": 0.83,
+    "expected": false
+  },
+  {
+    "name": "PostgreSQL setup principles",
+    "task": {
+      "title": "Configure Flutter",
+      "description": ""
+    },
+    "resource": {
+      "title": "PostgreSQL setup principles",
+      "summary": "Install a PostgreSQL server",
+      "keywords": [],
+      "topic_tags": []
+    },
+    "similarity": 0.88,
+    "expected": false
+  },
+  {
+    "name": "Implement React web routing",
+    "task": {
+      "title": "React Native routing",
+      "description": ""
+    },
+    "resource": {
+      "title": "Implement React web routing",
+      "summary": "Learn routing concepts using React Router",
+      "keywords": [],
+      "topic_tags": []
+    },
+    "similarity": 0.88,
+    "expected": false
   }
 ]

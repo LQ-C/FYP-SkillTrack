@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../app/router/app_router.dart';
+import '../../../app/widgets/app_snack_bar.dart';
 import '../view_models/initial_generation_coordinator.dart';
 
 class InitialGenerationScope extends InheritedWidget {
@@ -27,6 +28,38 @@ class InitialGenerationScope extends InheritedWidget {
 /// Presentation-only route/tab placement; owns no generation state.
 class GenerationStatusNavigation extends NavigatorObserver with ChangeNotifier {
   final _routes = <Route<dynamic>>[];
+  // Projects, boards and task details isolate their Undo messages in local messengers.
+  final _localHosts = Expando<({BuildContext context, int? tab})>();
+  int? _tab;
+  VoidCallback? showProjects;
+  void registerHost(Route<dynamic> route, BuildContext context, int? tab) {
+    if (_localHosts[route]?.context == context) return;
+    _localHosts[route] = (context: context, tab: tab);
+    changed();
+  }
+
+  BuildContext? get feedbackContext {
+    final route = current;
+    if (route is! ModalRoute || route is PopupRoute) return null;
+    final host = _localHosts[route];
+    if (host != null &&
+        host.context.mounted &&
+        (host.tab == null || host.tab == _tab)) {
+      return host.context;
+    }
+    return route.subtreeContext;
+  }
+
+  bool viewingGeneration(InitialGenerationCoordinator c) {
+    final page = _routes.where((r) => r is! PopupRoute).lastOrNull;
+    final args = page?.settings.arguments;
+    return page?.settings.name == AppRoutes.createProject ||
+        (args is GeneratedTaskPreviewRouteArgs &&
+            identical(args.viewModel, c.model));
+  }
+
+  bool get containsCreation =>
+      _routes.any((r) => r.settings.name == AppRoutes.createProject);
   bool rootHasNavigation = true, rootHasAction = true;
   Route<dynamic>? get current => _routes.lastOrNull;
   bool get hidden =>
@@ -46,7 +79,8 @@ class GenerationStatusNavigation extends NavigatorObserver with ChangeNotifier {
 
   void shellTab(int index) {
     final action = index == 3 || index == 2;
-    if (rootHasNavigation && rootHasAction == action) return;
+    if (_tab == index && rootHasNavigation && rootHasAction == action) return;
+    _tab = index;
     rootHasNavigation = true;
     rootHasAction = action;
     // Shell selection can occur while its widgets are building.
@@ -97,6 +131,28 @@ class GenerationStatusNavigation extends NavigatorObserver with ChangeNotifier {
   }
 }
 
+/// Exposes the existing route-local messenger to app-level generation feedback.
+class GenerationFeedbackMessenger extends StatelessWidget {
+  const GenerationFeedbackMessenger({super.key, required this.child, this.tab});
+  final Widget child;
+  final int? tab;
+
+  @override
+  Widget build(BuildContext context) => ScaffoldMessenger(
+    child: Builder(
+      builder: (context) {
+        final route = ModalRoute.of(context);
+        if (route != null) {
+          InitialGenerationScope.navigationOf(
+            context,
+          )?.registerHost(route, context, tab);
+        }
+        return child;
+      },
+    ),
+  );
+}
+
 /// One app-level floating control; no text or top-of-screen layout reservation.
 class InitialGenerationStatus extends StatefulWidget {
   const InitialGenerationStatus({
@@ -113,21 +169,153 @@ class InitialGenerationStatus extends StatefulWidget {
       _InitialGenerationStatusState();
 }
 
-class _InitialGenerationStatusState extends State<InitialGenerationStatus> {
+class _InitialGenerationStatusState extends State<InitialGenerationStatus>
+    with WidgetsBindingObserver {
+  VoidCallback? _withdraw;
+  GenerationFeedback? _offered;
+  BuildContext? _host;
+  bool _scheduled = false;
+  Object? _displayedNotice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.coordinator.addListener(_schedule);
+    widget.navigation?.addListener(_schedule);
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(InitialGenerationStatus old) {
+    super.didUpdateWidget(old);
+    if (old.coordinator != widget.coordinator ||
+        old.navigation != widget.navigation) {
+      old.coordinator.removeListener(_schedule);
+      old.navigation?.removeListener(_schedule);
+      widget.coordinator.addListener(_schedule);
+      widget.navigation?.addListener(_schedule);
+      _schedule();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _schedule();
+
+  void _schedule() {
+    final c = widget.coordinator;
+    final event = c.feedback;
+    if (event != null && widget.navigation?.viewingGeneration(c) == true) {
+      c.acknowledge(event);
+    }
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (mounted) _syncFeedback();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _syncFeedback() {
+    final c = widget.coordinator, nav = widget.navigation, event = c.feedback;
+    final host = nav?.feedbackContext;
+    bool relevant() =>
+        mounted &&
+        event != null &&
+        identical(c, widget.coordinator) &&
+        c.feedback == event &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        nav?.feedbackContext == host &&
+        nav?.viewingGeneration(c) == false;
+    if (_withdraw != null &&
+        (_offered != event || _host != host || !relevant())) {
+      _withdraw!();
+      _withdraw = null;
+    }
+    if (event == null ||
+        host == null ||
+        _withdraw != null ||
+        c.feedbackHandled ||
+        !relevant()) {
+      return;
+    }
+    final route = nav!.current;
+    if (route is TransitionRoute &&
+        (route.animation?.isAnimating == true ||
+            route.secondaryAnimation?.isAnimating == true)) {
+      _schedule();
+      return;
+    }
+    final ready = event.error == null;
+    _host = host;
+    _offered = event;
+    final notice = Object();
+    _withdraw = suggestAppSnackBar(
+      host,
+      event.error ?? 'Your task plan is ready.',
+      actionGroup: c,
+      stillRelevant: relevant,
+      onShowing: () {
+        if (mounted) setState(() => _displayedNotice = notice);
+      },
+      onClosed: () {
+        if (mounted && identical(_displayedNotice, notice)) {
+          setState(() => _displayedNotice = null);
+        }
+      },
+      onVisible: () {
+        if (relevant()) c.acknowledge(event);
+      },
+      action: SnackBarAction(
+        label: ready ? 'Review' : 'Retry',
+        onPressed: () {
+          if (!relevant()) return;
+          if (ready) {
+            AppRouter.generatedTaskPreview(host, c.model!);
+          } else {
+            c.retry();
+          }
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.coordinator.removeListener(_schedule);
+    widget.navigation?.removeListener(_schedule);
+    final withdraw = _withdraw;
+    // The messenger can be unmounting with the app.
+    if (withdraw != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => withdraw());
+    }
+    super.dispose();
+  }
+
   bool opening = false;
   Future<void> open() async {
     final c = widget.coordinator, context = widget.navigatorKey.currentContext;
-    if (opening || c.createOpen || !c.visible || context == null) return;
+    final nav = widget.navigation;
+    if (opening ||
+        !c.visible ||
+        context == null ||
+        (nav?.viewingGeneration(c) ?? c.createOpen)) {
+      return;
+    }
     setState(() => opening = true);
-    try {
-      final m = c.model!;
-      if (m.pendingGeneratedTasks.isNotEmpty) {
-        await AppRouter.generatedTaskPreview(context, m);
-      } else {
-        await AppRouter.createProject(context);
-      }
-    } finally {
+    // Route identity guards subsequent taps once the navigator has built its new page.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => opening = false);
+    });
+    final m = c.model!;
+    if (m.pendingGeneratedTasks.isNotEmpty) {
+      await AppRouter.generatedTaskPreview(context, m);
+    } else if (nav?.containsCreation == true) {
+      await AppRouter.returnToCreation(context);
+    } else {
+      await AppRouter.createProject(context, resumeGeneration: true);
     }
   }
 
@@ -141,6 +329,8 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus> {
       final c = widget.coordinator, m = c.model;
       final media = MediaQuery.of(context);
       if (!c.visible ||
+          (widget.navigation?.viewingGeneration(c) ?? c.createOpen) ||
+          _displayedNotice != null ||
           m == null ||
           media.viewInsets.bottom > 0 ||
           widget.navigation?.hidden == true) {
@@ -166,8 +356,8 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus> {
           ),
           child: Semantics(
             label: label,
-            onTap: opening || c.createOpen ? null : open,
-            enabled: !opening && !c.createOpen,
+            onTap: opening ? null : open,
+            enabled: !opening,
             button: true,
             liveRegion: true,
             excludeSemantics: true,
@@ -183,7 +373,7 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus> {
                   ),
                 ),
                 child: InkWell(
-                  onTap: opening || c.createOpen ? null : open,
+                  onTap: opening ? null : open,
                   customBorder: const CircleBorder(),
                   child: SizedBox(
                     key: const Key('initial-generation-status-button'),

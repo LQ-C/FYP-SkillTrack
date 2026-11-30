@@ -57,9 +57,11 @@ export function buildTaskText(task) {
   ) {
     throw new RecommendationError(400, "invalid_task");
   }
-  return `Title: ${clean(task.title, 300)}\nDescription: ${
+  const checklist = clean(task.checklist_text, 1650);
+  const base = `Title: ${clean(task.title, 300)}\nDescription: ${
     clean(task.description, 4000)
   }`;
+  return checklist ? base + "\nChecklist: " + checklist : base;
 }
 export function validateVector(value) {
   const vector = ArrayBuffer.isView(value) ? Array.from(value) : value;
@@ -153,7 +155,7 @@ export function signals(text, domain = "", framework = "") {
   return { frameworks, domains: [...domains].sort() };
 }
 export function querySignals(task) {
-  const text = [task.title, task.description].join(" ");
+  const text = [task.title, task.description, task.checklist_text].filter(Boolean).join(" ");
   return {
     keywords: extractKeywords(text),
     topic_tags: extractTopicTags(text),
@@ -181,24 +183,16 @@ export function scoreCandidate(
   config = DEFAULT_CONFIG,
 ) {
   validateConfig(config);
+  if (!(similarity >= config.minSimilarity)) return null;
   const lexical = focusedScore(
     query.focus ?? focusedSignals((query.keywords ?? []).join(" ")),
     resource,
     config.keywordWeight,
   );
   if (lexical === null) return null;
-  const overlap = (a, b) => a.some((x) => b.includes(x));
-  if (
-    query.domains.length && resource.domains.length &&
-    !overlap(query.domains, resource.domains)
-  ) return null;
-  if (
-    query.frameworks.length && resource.frameworks.length &&
-    !overlap(query.frameworks, resource.frameworks)
-  ) return null;
   const score = config.semanticWeight * similarity +
     (1 - config.semanticWeight) * lexical;
-  return similarity >= config.minSimilarity && score >= config.minScore
+  return score >= config.minScore
     ? { similarity, score, lexical_score: lexical }
     : null;
 }

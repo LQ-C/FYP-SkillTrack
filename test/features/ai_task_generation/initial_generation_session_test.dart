@@ -215,10 +215,7 @@ void main() {
       await tester.tap(find.byKey(const Key('generate-tasks-button')));
       await tester.pump();
       expect(generator.calls, 1);
-      expect(
-        find.byTooltip('Generating tasks. Return to your plan'),
-        findsOneWidget,
-      );
+      expect(find.text('Creating your task plan…'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

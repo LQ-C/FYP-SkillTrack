@@ -113,7 +113,7 @@ function createFixture() {
           if (name === "stalled_period_alert_state") {
             return { data: "eligible", error: null };
           }
-          if (name === "recommendation_load_owned_task") {
+          if (name === "recommendation_task_context") {
             return { data: [{ is_stalled: false }], error: null };
           }
           if (name === "enqueue_stalled_period_alert") {

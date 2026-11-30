@@ -25,12 +25,22 @@ export function focusedSignals(value) {
     ...rules.stopwords,
     ...technologies.flatMap((t) => t.split(" ")),
   ]);
+  // Count objective words once, via the canonical concept.
+  let subject = text;
+  for (const key of objectives) {
+    subject = subject.replace(phrase(rules.objectives[key]), " ");
+  }
   const tokens = [
     ...new Set(
-      text.split(/ +/).filter((t) => t.length >= 3 && !ignored.has(t)),
+      subject.split(/ +/).filter((t) => t.length >= 3 && !ignored.has(t)),
     ),
   ].sort().slice(0, 96);
-  return { technologies, objectives, tokens };
+  return {
+    technologies,
+    objectives,
+    tokens,
+    transferable: phrase(rules.transferable).test(text),
+  };
 }
 export function focusedScore(query, resource, keywordWeight) {
   const title = focusedSignals(resource.title);
@@ -45,30 +55,41 @@ export function focusedScore(query, resource, keywordWeight) {
       ...(resource.keywords ?? []),
     ].filter(Boolean).join(" "),
   );
-  // Tags/categories never supply evidence. Technology alone is insufficient.
+  const techMatch = overlap(query.technologies, all.technologies);
+  const oppositeReact = (a, b) =>
+    query.technologies.includes(a) && !query.technologies.includes(b) &&
+    primary.technologies.includes(b) && !primary.technologies.includes(a);
   if (
-    query.technologies.length && !overlap(query.technologies, all.technologies)
+    !title.transferable &&
+    (oppositeReact("react", "react native") ||
+      oppositeReact("react native", "react"))
   ) return null;
-  // React Native is a separate platform even when both use JavaScript.
+
+  const dominant = title.objectives.length
+    ? title.objectives
+    : primary.objectives;
+  const conflict = query.objectives.length > 0 && dominant.length > 0 &&
+    !overlap(query.objectives, dominant);
+  const hits = query.tokens.filter((t) => primary.tokens.includes(t)).length;
+  const subject = coverage(query.tokens, primary.tokens);
+  const generalIntent =
+    (primary.technologies.length === 0 || title.transferable) &&
+    query.objectives.some((o) =>
+      o !== "setup" && primary.objectives.includes(o)
+    );
   if (
-    (query.technologies.includes("react native") &&
-      all.technologies.includes("react") &&
-      !all.technologies.includes("react native")) ||
-    (query.technologies.includes("react") &&
-      all.technologies.includes("react native") &&
-      !all.technologies.includes("react"))
-  ) return null;
-  if (query.objectives.length) {
-    // An explicit title objective wins over incidental prerequisites in keywords.
-    const dominant = title.objectives.length
-      ? title.objectives
-      : primary.objectives;
-    if (dominant.length && !overlap(query.objectives, dominant)) return null;
-    if (!overlap(query.objectives, all.objectives)) return null;
-    return keywordWeight * coverage(query.objectives, primary.objectives) +
+    !conflict && overlap(query.objectives, all.objectives) &&
+    (techMatch || hits > 0 || generalIntent)
+  ) {
+    const intent =
+      keywordWeight * coverage(query.objectives, primary.objectives) +
       (1 - keywordWeight) * coverage(query.objectives, all.objectives);
+    return intent * (techMatch || hits > 0 ? 1 : 0.75);
   }
-  if (!overlap(query.tokens, all.tokens)) return null;
-  return keywordWeight * coverage(query.tokens, primary.tokens) +
-    (1 - keywordWeight) * coverage(query.tokens, all.tokens);
+  // A conflicting main objective needs corroboration beyond a single word.
+  if (hits >= 2 || (!conflict && hits === 1 && (techMatch || subject === 1))) {
+    if (conflict) return subject * 0.5;
+    return subject * (techMatch ? 1 : 0.8);
+  }
+  return null;
 }

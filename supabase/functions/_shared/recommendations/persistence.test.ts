@@ -12,6 +12,7 @@ function fixture() {
     recommendations: [],
   };
   let token: string | undefined;
+  let loadedVersion = "task-v1";
   let calls = 0;
   let fail = false;
   let visible = false;
@@ -22,7 +23,7 @@ function fixture() {
       }
       if (token) throw Error("busy");
       token = "claim";
-      return { cached: false, token };
+      return { cached: false, token, task_version: "task-v1" };
     },
     complete: async (_task, _user, claim, sources) => {
       assert.equal(claim, token);
@@ -50,7 +51,7 @@ function fixture() {
       title: "Flutter",
       description: "Layouts",
       is_stalled: true,
-      source_version: "task-v1",
+      source_version: loadedVersion,
     }),
     visibleIds: async () => visible ? ["resource"] : [],
     search: async () => [{
@@ -90,6 +91,9 @@ function fixture() {
     get saved() {
       return saved;
     },
+    set loadedVersion(value: string) {
+      loadedVersion = value;
+    },
     get calls() {
       return calls;
     },
@@ -124,4 +128,14 @@ Deno.test("failed refresh preserves saved results and releases claim for retry",
   f.visible = false;
   await f.run("manual");
   assert.deepEqual(f.saved.recommendations, []);
+});
+Deno.test("checklist edit between claim and context load releases the claim before embedding", async () => {
+  const f = fixture();
+  f.visible = true;
+  f.loadedVersion = "edited-checklist";
+  await assert.rejects(f.run("manual"), /task_changed/);
+  assert.equal(f.calls, 0);
+  assert.equal(f.saved.generated, false);
+  f.loadedVersion = "task-v1";
+  assert.equal((await f.run("manual")).generated, true);
 });

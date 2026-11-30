@@ -95,7 +95,7 @@ export class SupabaseRecommendationStore
     userId: string,
     mode: RequestMode = "automatic",
   ): Promise<TaskContext | null> {
-    const rows = await this.rpc("recommendation_load_owned_task", {
+    const rows = await this.rpc("recommendation_task_context", {
       p_task_id: taskId,
       p_user_id: userId,
       p_mode: mode,

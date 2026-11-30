@@ -1,4 +1,10 @@
-# Focused recommendation relevance (migration 022)
+# Task recommendation ranking
+
+Migration 025 keeps the semantic floor and requires a matching objective or corroborating subject terms. Title and summary evidence can qualify a prerequisite even if its platform labels differ. Where similarity and subject coverage are equal, matching technology increases a prerequisite's score. Generic setup needs subject or technology evidence. React web/native implementation conflicts remain excluded, while concept-focused titles can qualify on a shared objective.
+
+Apply 025 after the metadata discovery functions in 023. The embedding contract is unchanged. Existing saved sets continue to load by ID; explicitly refresh to rank again.
+
+## Migration 022 background
 
 ## Confirmed cause
 
@@ -37,7 +43,7 @@ objective families, technical names, aliases and generic stopwords, with no
 resource IDs/titles or task-specific exceptions. Migration 022 carries its
 serialized snapshot; tests compare the snapshot, normalization and scores.
 
-- Task evidence comes from the owned, version-checked task title/description.
+- Task evidence comes from the owned task’s title, description and first 10 checklist items in display order (up to 80 characters each). The task version covers the full ordered checklist text so edits during generation invalidate the result. Checking an item does not change its text version.
 - Resource evidence comes from its title, summary and saved technical keywords.
   Categories/topic tags cannot qualify a candidate. No media/content downloads
   or per-resource AI calls are introduced.

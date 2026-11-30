@@ -419,17 +419,10 @@ void main() {
     final generate = find.byKey(const Key('generate-tasks-button'));
     await tester.tap(generate);
     await tester.pump();
-    expect(
-      find.byTooltip('Generating tasks. Return to your plan'),
-      findsOneWidget,
-    );
-    expect(tester.widget<OutlinedButton>(generate).onPressed, isNull);
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('save-project-button')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('Creating your task plan…'), findsOneWidget);
+    expect(find.text('Minimise'), findsOneWidget);
+    expect(generate, findsNothing);
+    expect(find.byKey(const Key('save-project-button')), findsNothing);
     expect(generation.calls, 1);
     expect(projects.stored, isEmpty);
     generation.pending!.complete([
@@ -1086,6 +1079,9 @@ void main() {
       tester.testTextInput.hide();
       await showProjectAction(tester, 'generate-tasks-button');
       await tester.tap(find.byKey(const Key('generate-tasks-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      await tester.tap(find.text('Edit project details'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(field).controller!.text,

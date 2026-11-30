@@ -186,6 +186,9 @@
     "user",
     "users",
     "example",
-    "examples"
-  ]
+    "examples",
+    "integrate",
+    "integrating"
+  ],
+  "transferable": "concepts?|principles?|mental models?|platform independent|framework agnostic"
 }

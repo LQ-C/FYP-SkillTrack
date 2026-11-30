@@ -10,6 +10,7 @@ export type RequestMode = "automatic" | "manual";
 export type TaskContext = {
   title: string;
   description: string;
+  checklist_text?: string;
   is_stalled: boolean;
   source_version: string;
 };
@@ -65,11 +66,15 @@ export async function recommendForTask(
   },
   taskId: string,
   mode: RequestMode = "automatic",
+  claimedVersion?: string,
 ) {
   const task = await deps.store.loadTask(taskId, deps.userId, mode);
   if (!task) throw new RecommendationError(404, "task_not_found");
   if (mode === "automatic" && !task.is_stalled) {
     return ({ status: "not_stalled", recommendations: [] });
+  }
+  if (claimedVersion !== undefined && task.source_version !== claimedVersion) {
+    throw new RecommendationError(409, "task_changed");
   }
   // Task-owned metadata discovery includes locked materials, never client candidates.
   const ids = await deps.store.visibleIds(taskId, deps.userId);

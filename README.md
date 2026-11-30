@@ -120,8 +120,12 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 | 8 | `supabase/migrations/022_focused_recommendation_relevance.sql` | Adds task-specific relevance scoring for resource recommendations |
 | 9 | `supabase/migrations/023_locked_task_recommendation_previews.sql` | Adds the metadata-only discovery RPC used by manual and stalled-task recommendations, including locked materials |
 | 10 | `supabase/migrations/024_automatic_project_status.sql` | Derives project status from eligible tasks and reconciles existing non-archived projects |
+| 11 | `supabase/migrations/025_recommendation_prerequisites.sql` | Ranks transferable and prerequisite materials using task-specific evidence |
+| 12 | `supabase/migrations/026_task_recommendation_checklist_context.sql` | Includes ordered checklist text in recommendation ranking and generation version checks |
 
 Migration `023` depends on `022`. Apply both before running the current recommendation functions. Run `024` once as one transaction during a quiet write window. It reconciles existing non-archived projects against non-archived tasks on non-archived boards. Empty projects become active. No Edge Function deployment is required for this change.
+
+Apply migration `026` after `025`, then redeploy `recommend-resources` and `project-notification-generator` using the commands below. Refresh a saved recommendation set to use the latest task checklist. Existing resource embeddings can be reused.
 
 The combined baseline already represents the older integration stages, including extraction and task-list replacement. Do not follow it by replaying migrations `001`–`016`, the dated marketplace history, or all standalone project/task/notification scripts. Those files document prior stages and can overlap or supersede each other.
 

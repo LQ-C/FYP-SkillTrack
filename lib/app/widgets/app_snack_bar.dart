@@ -7,6 +7,8 @@ typedef _Notice = ({
   String message,
   SnackTone tone,
   SnackBar bar,
+  VoidCallback? onShowing,
+  VoidCallback? onClosed,
   Object? group,
   bool Function()? stillRelevant,
 });
@@ -24,21 +26,27 @@ void showAppSnackBar(
   _show(context, message, tone: tone, action: action, actionGroup: actionGroup);
 }
 
-/// A route-owned suggestion yields to all regular feedback. The caller can
+/// A suggestion yields to all regular feedback. Only the latest per group waits. The caller can
 /// withdraw it without dismissing another message on the messenger.
 VoidCallback suggestAppSnackBar(
   BuildContext context,
   String message, {
   required SnackBarAction action,
+  Object? actionGroup,
   required bool Function() stillRelevant,
   required VoidCallback onVisible,
+  VoidCallback? onShowing,
+  VoidCallback? onClosed,
 }) => _show(
   context,
   message,
   tone: SnackTone.info,
   action: action,
+  actionGroup: actionGroup,
   stillRelevant: stillRelevant,
   onVisible: onVisible,
+  onShowing: onShowing,
+  onClosed: onClosed,
 );
 
 VoidCallback _show(
@@ -49,6 +57,8 @@ VoidCallback _show(
   Object? actionGroup,
   bool Function()? stillRelevant,
   VoidCallback? onVisible,
+  VoidCallback? onShowing,
+  VoidCallback? onClosed,
 }) {
   final messenger = ScaffoldMessenger.of(context);
   final queue = _queues[messenger] ??= _SnackQueue();
@@ -83,12 +93,16 @@ VoidCallback _show(
     message: message,
     tone: tone,
     bar: bar,
+    onShowing: onShowing,
+    onClosed: onClosed,
     group: actionGroup,
     stillRelevant: stillRelevant,
   );
   queue.add(messenger, notice);
   return () {
-    if (identical(queue.suggestion?.bar, bar)) queue.suggestion = null;
+    if (identical(queue.suggestions[actionGroup]?.bar, bar)) {
+      queue.suggestions.remove(actionGroup);
+    }
     if (messenger.mounted && identical(queue.current?.bar, bar)) {
       messenger.removeCurrentSnackBar();
     }
@@ -97,13 +111,13 @@ VoidCallback _show(
 
 class _SnackQueue {
   _Notice? current;
-  _Notice? suggestion;
+  final suggestions = <Object?, _Notice>{};
   final pending = <_Notice>[];
 
   void add(ScaffoldMessengerState messenger, _Notice next) {
     final active = current;
     if (next.stillRelevant != null && active != null) {
-      suggestion = next;
+      suggestions[next.group] = next;
       return;
     }
     final ordinary = next.bar.action == null;
@@ -138,7 +152,9 @@ class _SnackQueue {
 
   void display(ScaffoldMessengerState messenger, _Notice next) {
     current = next;
+    next.onShowing?.call();
     messenger.showSnackBar(next.bar).closed.then((_) {
+      next.onClosed?.call();
       if (current?.bar != next.bar) return;
       current = null;
       while (messenger.mounted && pending.isNotEmpty) {
@@ -148,13 +164,12 @@ class _SnackQueue {
           return;
         }
       }
-      final hint = suggestion;
-      suggestion = null;
-      if (messenger.mounted &&
-          hint != null &&
-          hint.source.mounted &&
-          hint.stillRelevant!()) {
-        display(messenger, hint);
+      while (messenger.mounted && suggestions.isNotEmpty) {
+        final hint = suggestions.remove(suggestions.keys.first)!;
+        if (hint.source.mounted && hint.stillRelevant!()) {
+          display(messenger, hint);
+          return;
+        }
       }
     });
   }

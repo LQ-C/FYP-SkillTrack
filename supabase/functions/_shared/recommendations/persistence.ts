@@ -24,7 +24,7 @@ export interface RecommendationPersistence {
     userId: string,
     mode: RequestMode,
   ): Promise<
-    { cached: boolean; token?: string; result?: SavedRecommendations }
+    { cached: boolean; token?: string; task_version?: string; result?: SavedRecommendations }
   >;
   complete(
     taskId: string,
@@ -46,7 +46,7 @@ export async function recommendAndSave(
   if (claim.cached && claim.result) return claim.result;
   if (!claim.token) throw new RecommendationError(409, "recommendation_busy");
   try {
-    const result = await recommendForTask(deps, taskId, mode);
+    const result = await recommendForTask(deps, taskId, mode, claim.task_version);
     if (result.status === "not_stalled") {
       throw new RecommendationError(409, "task_changed");
     }
