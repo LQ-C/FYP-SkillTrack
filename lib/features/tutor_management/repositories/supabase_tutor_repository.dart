@@ -63,6 +63,8 @@ class SupabaseTutorRepository
     return MentorPaymentAccess(
       materials: row['materials'] == true,
       credits: (row['credits'] as num).toInt(),
+      purchasedMaterials: row['purchased_materials'] == true,
+      reviewedMaterials: row['reviewed_materials'] == true,
     );
   }
 
@@ -81,9 +83,13 @@ class SupabaseTutorRepository
   }
 
   @override
-  Future<MentorPaymentOrder> prepareDemoPayment(String mentorId) async {
-    return _preparePayment('prepare_mentor_checkout', {'p_mentor': mentorId});
-  }
+  Future<MentorPaymentOrder> prepareDemoPayment(
+    String mentorId, {
+    String? expertise,
+  }) => _preparePayment('prepare_materials_checkout', {
+    'p_mentor': mentorId,
+    'p_expertise': expertise,
+  });
 
   @override
   Future<MentorPaymentOrder> prepareSessionPayment(String slotId) =>
@@ -359,10 +365,10 @@ class SupabaseTutorRepository
   }
 
   @override
-  Future<void> review(String requestId, int rating, String review) async {
+  Future<void> review(String mentorId, int rating, String review) async {
     await client.rpc(
-      'review_mentor',
-      params: {'p_request': requestId, 'p_rating': rating, 'p_review': review},
+      'review_mentor_materials',
+      params: {'p_mentor': mentorId, 'p_rating': rating, 'p_review': review},
     );
   }
 }

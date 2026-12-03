@@ -27,10 +27,13 @@ class TutorProfileEditor extends StatefulWidget {
 
 class _TutorProfileEditorState extends State<TutorProfileEditor> {
   final form = GlobalKey<FormState>();
-  String? selectedHeadline;
-  final expertise = TextEditingController(),
-      experience = TextEditingController(),
-      credential = TextEditingController(),
+  final expertiseCategories = [
+    for (final category in contentCategories)
+      if (category != 'Other') category,
+  ];
+  final expertise = <int, ({String? category, String? level})>{};
+  int nextExpertiseId = 0;
+  final credential = TextEditingController(),
       meetLink = TextEditingController();
   bool busy = false, dirty = false;
   String? error;
@@ -39,11 +42,25 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
   @override
   void initState() {
     super.initState();
-    selectedHeadline = contentCategories.contains(widget.profile.headline)
-        ? widget.profile.headline
-        : null;
-    expertise.text = widget.profile.expertise;
-    experience.text = widget.profile.experience;
+    final offering = RegExp(r'^(.+?)\s*[-–—:]\s*(\w+)$');
+    for (final entry in widget.profile.expertise.split(RegExp(r'[\n;]+'))) {
+      final match = offering.firstMatch(entry.trim());
+      if (match == null) continue;
+      final category = expertiseCategories
+          .where(
+            (value) => value.toLowerCase() == match[1]!.trim().toLowerCase(),
+          )
+          .firstOrNull;
+      final level = contentLevels
+          .where((value) => value.toLowerCase() == match[2]!.toLowerCase())
+          .firstOrNull;
+      if (category == null || level == null) continue;
+      if (expertise.values.any((entry) => entry.category == category)) continue;
+      expertise[nextExpertiseId++] = (category: category, level: level);
+    }
+    if (expertise.isEmpty) {
+      expertise[nextExpertiseId++] = (category: null, level: null);
+    }
     credential.text = widget.profile.credentialUrl;
     meetLink.text = widget.profile.meetUrl;
     availability = List.of(widget.profile.availability);
@@ -54,7 +71,7 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
 
   @override
   void dispose() {
-    for (final c in [expertise, experience, credential, meetLink]) {
+    for (final c in [credential, meetLink]) {
       c.dispose();
     }
     super.dispose();
@@ -69,9 +86,12 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
     });
     try {
       await widget.repository.publishWithSchedule(
-        headline: selectedHeadline!,
-        expertise: expertise.text.trim(),
-        experience: experience.text.trim(),
+        headline: expertise.values.first.category!,
+        expertise: expertise.values
+            .where((entry) => entry.category != null)
+            .map((entry) => '${entry.category} - ${entry.level}')
+            .join('\n'),
+        experience: widget.profile.experience.trim(),
         credentialUrl: credential.text.trim(),
         meetUrl: meetLink.text.trim(),
         preferences: '',
@@ -116,29 +136,6 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
     }
   }
 
-  Widget field(
-    TextEditingController c,
-    String label,
-    int max, {
-    int minimum = 3,
-    int lines = 1,
-    String? helperText,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: TextFormField(
-      controller: c,
-      enabled: !busy,
-      maxLength: max,
-      maxLines: lines,
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: helperText,
-        helperMaxLines: 3,
-        alignLabelWithHint: lines > 1,
-      ),
-      validator: (v) => contentText(v, label, minimum, max),
-    ),
-  );
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !dirty && !busy,
@@ -166,41 +163,94 @@ class _TutorProfileEditorState extends State<TutorProfileEditor> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Choose your teaching category and share your skills in Explore for students to view. No qualification upload or administrator approval is required.',
+                    'Choose the areas you teach and the level for each. Students can see your expertise in Explore. No qualification upload or administrator approval is required.',
                   ),
                   const SizedBox(height: 20),
                   if (error != null) Notice(error!, error: true),
-                  categoryDropdown(
-                    context: context,
-                    label: 'Teaching category',
-                    helperText:
-                        selectedHeadline == null &&
-                            widget.profile.headline.isNotEmpty &&
-                            !contentCategories.contains(widget.profile.headline)
-                        ? 'Previous category: ${widget.profile.headline}. Select a supported category.'
-                        : null,
-                    value: selectedHeadline,
-                    options: contentCategories,
-                    validator: (value) =>
-                        value == null ? 'Select your teaching category.' : null,
-                    onChanged: busy
+                  for (final entry in expertise.entries)
+                    Padding(
+                      key: ValueKey(entry.key),
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          categoryDropdown(
+                            context: context,
+                            label: 'Areas of expertise',
+                            value: entry.value.category,
+                            options: [
+                              for (final category in expertiseCategories)
+                                if (category == entry.value.category ||
+                                    !expertise.values.any(
+                                      (value) => value.category == category,
+                                    ))
+                                  category,
+                            ],
+                            validator: (value) =>
+                                value == null &&
+                                    (entry.key == expertise.keys.first ||
+                                        entry.value.level != null)
+                                ? 'Select an area of expertise.'
+                                : null,
+                            onChanged: busy
+                                ? null
+                                : (value) => setState(() {
+                                    expertise[entry.key] = (
+                                      category: value,
+                                      level: entry.value.level,
+                                    );
+                                    dirty = true;
+                                  }),
+                          ),
+                          const SizedBox(height: 8),
+                          categoryDropdown(
+                            context: context,
+                            label: 'Expertise level',
+                            value: entry.value.level,
+                            options: contentLevels,
+                            validator: (value) =>
+                                value == null && entry.value.category != null
+                                ? 'Select an expertise level.'
+                                : null,
+                            onChanged: busy
+                                ? null
+                                : (value) => setState(() {
+                                    expertise[entry.key] = (
+                                      category: entry.value.category,
+                                      level: value,
+                                    );
+                                    dirty = true;
+                                  }),
+                          ),
+                          if (entry.key != expertise.keys.first)
+                            TextButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () => setState(() {
+                                      expertise.remove(entry.key);
+                                      dirty = true;
+                                    }),
+                              icon: const Icon(Icons.remove_circle_outline),
+                              label: const Text('Remove area'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed:
+                        busy || expertise.length == expertiseCategories.length
                         ? null
-                        : (value) => setState(() {
-                            selectedHeadline = value;
+                        : () => setState(() {
+                            expertise[nextExpertiseId++] = (
+                              category: null,
+                              level: null,
+                            );
                             dirty = true;
                           }),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add expertise area'),
                   ),
                   const SizedBox(height: 16),
-                  field(
-                    expertise,
-                    'Areas of expertise',
-                    500,
-                    lines: 3,
-                    helperText:
-                        'For mentor recommendations, list one skill and '
-                        'level per line, e.g. Mobile App Design - Intermediate. '
-                        'Use Beginner, Intermediate, or Advanced.',
-                  ),
                   TextFormField(
                     controller: credential,
                     enabled: !busy,
@@ -406,15 +456,40 @@ class _MentorshipMessageDialogState extends State<MentorshipMessageDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.review) ...[
-              DropdownButtonFormField<int>(
-                initialValue: rating,
-                decoration: const InputDecoration(labelText: 'Star rating'),
-                items: [
-                  for (var n = 1; n <= 5; n++)
-                    DropdownMenuItem(value: n, child: Text('$n / 5 stars')),
-                ],
-                validator: (v) => v == null ? 'Choose a star rating.' : null,
-                onChanged: (v) => setState(() => rating = v),
+              FormField<int>(
+                validator: (value) =>
+                    value == null ? 'Choose a star rating.' : null,
+                builder: (field) => InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Star rating',
+                    errorText: field.errorText,
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  child: Row(
+                    children: [
+                      for (var stars = 1; stars <= 5; stars++)
+                        Expanded(
+                          child: Semantics(
+                            selected: stars == field.value,
+                            child: IconButton(
+                              tooltip: stars == 1 ? '1 star' : '$stars stars',
+                              color: Theme.of(context).colorScheme.primary,
+                              icon: Icon(
+                                stars <= (field.value ?? 0)
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                              ),
+                              onPressed: () {
+                                rating = stars;
+                                field.didChange(stars);
+                              },
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
             ],

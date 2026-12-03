@@ -7,9 +7,15 @@ class MentorPaymentOffer {
 }
 
 class MentorPaymentAccess {
-  const MentorPaymentAccess({this.materials = false, this.credits = 0});
+  const MentorPaymentAccess({
+    this.materials = false,
+    this.credits = 0,
+    this.purchasedMaterials = false,
+    this.reviewedMaterials = false,
+  });
   final bool materials;
   final int credits;
+  final bool purchasedMaterials, reviewedMaterials;
 }
 
 class MentorPaymentOrder {
@@ -20,9 +26,11 @@ class MentorPaymentOrder {
       learnerName = row['learner_name'] as String,
       status = row['status'] as String,
       purchaseKind = row['purchase_kind'] as String? ?? 'legacy',
+      materialsExpertise = row['materials_expertise'] as String?,
       amount = (row['amount'] as num).toInt(),
       created = DateTime.parse(row['created_at'] as String).toLocal();
   final String id, mentorId, mentorName, learnerName, status, purchaseKind;
+  final String? materialsExpertise;
   bool get isSession => purchaseKind == 'session';
   String get itemLabel => switch (purchaseKind) {
     'session' => 'Mentoring session',

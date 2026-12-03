@@ -79,15 +79,16 @@ class _ExploreMentorsScreenState extends State<ExploreMentorsScreen> {
       for (final id in progression?.matches.keys ?? const <String>[]) ?byId[id],
     ];
     final message = switch (progression?.status) {
-      'no_history' => 'Complete a mentorship session to get a recommendation.',
+      'no_history' =>
+        'Buy a mentor’s learning materials to get a recommendation.',
       'unknown_topic' =>
-        'We couldn’t identify the skill and level for your latest completed session.',
+        'We couldn’t identify the skill and level for your latest materials purchase.',
       'highest_level' =>
-        'Your latest session was already at the advanced level for ${progression!.skill}.',
+        'Your latest purchase was already at the advanced level for ${progression!.skill}.',
       'ready' when recommended.isEmpty =>
         'No available ${progression!.targetLevel} mentors matched ${progression.skill}.',
       'ready' =>
-        'Based on your latest completed session in ${progression!.skill} (${progression.previousLevel}).',
+        'Based on your latest materials purchase in ${progression!.skill} (${progression.previousLevel}).',
       _ => null,
     };
     return Card(
@@ -112,7 +113,7 @@ class _ExploreMentorsScreenState extends State<ExploreMentorsScreen> {
                 Text(message)
               else
                 const Text(
-                  'Find available mentors who teach the next level of the skill from your latest completed booking.',
+                  'Find available mentors who teach the next level of the skill from your latest materials purchase.',
                 ),
               for (final mentor in recommended)
                 ListTile(

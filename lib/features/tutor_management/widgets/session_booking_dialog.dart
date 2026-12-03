@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:skilltrack/core/utils/date_formatter.dart';
 import '../models/tutor_models.dart';
 
 String bookingTime(BuildContext context, DateTime value) =>
     MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(value),
+      TimeOfDay.fromDateTime(DateFormatter.malaysiaTime(value)),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
 
@@ -26,7 +27,7 @@ class _SessionBookingDialogState extends State<SessionBookingDialog> {
     final sorted = [...widget.sessions]
       ..sort((a, b) => a.start.compareTo(b.start));
     for (final slot in sorted) {
-      final date = DateUtils.dateOnly(slot.scheduleStart);
+      final date = DateUtils.dateOnly(DateFormatter.malaysiaTime(slot.start));
       (sessionsByDate[date] ??= []).add(slot);
     }
     selectedDate = sessionsByDate.keys.first;
@@ -71,14 +72,14 @@ class _SessionBookingDialogState extends State<SessionBookingDialog> {
                 initialValue: selected,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Available session time',
+                  labelText: 'Available session time (MYT)',
                 ),
                 items: [
                   for (final slot in sessionsByDate[selectedDate]!)
                     DropdownMenuItem(
                       value: slot,
                       child: Text(
-                        '${bookingTime(context, slot.scheduleStart)}–${bookingTime(context, slot.scheduleEnd)}',
+                        '${bookingTime(context, slot.start)}–${bookingTime(context, slot.end)}',
                       ),
                     ),
                 ],

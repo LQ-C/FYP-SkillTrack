@@ -1,6 +1,6 @@
 import { type SupabaseContext, withSupabase } from "npm:@supabase/server@1";
 import { GoogleGenAI } from "npm:@google/genai@2";
-import { inferBookedOffering, levels, mentorOfferings, normalizeSkill } from "./progression.ts";
+import { levels, mentorOfferings, normalizeSkill } from "./progression.ts";
 
 interface DirectoryMentor {
   user_id: string;
@@ -9,12 +9,9 @@ interface DirectoryMentor {
   review_count: number;
 }
 
-interface Session {
+interface MaterialsPurchase {
   mentor_id: string;
-  learner_id: string;
-  message: string;
-  status: string;
-  ends_at: string;
+  materials_expertise: string | null;
 }
 
 async function relatedSkills(skill: string, candidates: string[]): Promise<Set<string>> {
@@ -65,22 +62,29 @@ export default {
     if (profileError) return reply({ error: "Could not read account." }, 500);
     if (profile?.role !== "student") return reply({ error: "Student account required." }, 403);
 
-    const [history, directory] = await Promise.all([
-      ctx.supabase.rpc("my_mentorship_sessions"),
+    const [purchaseResult, directory] = await Promise.all([
+      ctx.supabase.from("mentor_payments")
+        .select("mentor_id, materials_expertise")
+        .eq("learner_id", userId)
+        .eq("status", "paid")
+        .in("purchase_kind", ["materials", "legacy"])
+        .order("paid_at", { ascending: false, nullsFirst: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
       ctx.supabase.rpc("tutor_directory"),
     ]);
-    if (history.error || directory.error) {
+    if (purchaseResult.error || directory.error) {
       return reply({ error: "Could not load mentorship data." }, 500);
     }
-    const session = (history.data as Session[]).filter((item) =>
-      item.learner_id === userId && item.status === "completed" &&
-      Date.parse(item.ends_at) <= Date.now()
-    ).sort((a, b) => Date.parse(b.ends_at) - Date.parse(a.ends_at))[0];
-    if (!session) return reply({ status: "no_history" });
+    const purchase = purchaseResult.data as MaterialsPurchase | null;
+    if (!purchase) return reply({ status: "no_history" });
 
     const mentors = directory.data as DirectoryMentor[];
-    const previous = mentors.find((mentor) => mentor.user_id === session.mentor_id);
-    const offering = previous && inferBookedOffering(previous.expertise, session.message);
+    const previous = mentors.find((mentor) => mentor.user_id === purchase.mentor_id);
+    const offerings = mentorOfferings(purchase.materials_expertise ?? previous?.expertise ?? "");
+    const offering = offerings.length === 1 ? offerings[0] : undefined;
     if (!offering) return reply({ status: "unknown_topic" });
 
     const targetLevel = levels[levels.indexOf(offering.level) + 1];

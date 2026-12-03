@@ -25,20 +25,20 @@ void main() {
     ]);
     expect(sessionsByWeekday([]), isEmpty);
   });
-  testWidgets('shows the mentor’s hours and books the selected slot', (
+  testWidgets('shows the mentor’s hours and books in Malaysia time', (
     tester,
   ) async {
-    MentorSlot malaysiaSlot(String id, DateTime start) => MentorSlot.fromJson({
+    MentorSlot scheduledSlot(String id, DateTime start) => MentorSlot.fromJson({
       'id': id,
       'starts_at': start.toIso8601String(),
       'ends_at': start.add(const Duration(hours: 1)).toIso8601String(),
-      'utc_offset_minutes': 480,
+      'utc_offset_minutes': 720,
       'window_start': 6 * 60,
-      'window_end': 12 * 60,
+      'window_end': 16 * 60,
     });
-    final first = malaysiaSlot('seven', DateTime.utc(2026, 11, 8, 23));
-    final second = malaysiaSlot('eight', DateTime.utc(2026, 11, 9));
-    final nextWeek = malaysiaSlot('next-week', DateTime.utc(2026, 11, 16, 2));
+    final first = scheduledSlot('seven', DateTime.utc(2026, 11, 8, 23));
+    final second = scheduledSlot('eight', DateTime.utc(2026, 11, 9));
+    final nextWeek = scheduledSlot('next-week', DateTime.utc(2026, 11, 16, 2));
     MentorSlot? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -58,7 +58,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Monday · 6:00 AM–12:00 PM'));
+    await tester.tap(find.text('Monday · 6:00 AM–4:00 PM'));
     await tester.pumpAndSettle();
     expect(find.textContaining('November 9, 2026'), findsOneWidget);
     await tester.tap(find.byType(DropdownButtonFormField<MentorSlot>));

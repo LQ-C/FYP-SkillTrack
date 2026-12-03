@@ -174,17 +174,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         const SizedBox(height: 28),
-        OutlinedButton.icon(
-          onPressed: busy
-              ? null
-              : () async {
-                  await AppRouter.openMentorship(context, widget.service);
-                  if (mounted) load();
-                },
-          icon: const Icon(Icons.school_outlined),
-          label: const Text('Mentorship and tutor management'),
-        ),
-        const SizedBox(height: 20),
         const Text(
           'Account settings',
           style: TextStyle(

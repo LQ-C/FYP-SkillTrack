@@ -73,9 +73,12 @@ class TwoVideos extends VideoContent {
 class PreviewCheckoutTutors extends AccountTutors {
   int checkouts = 0;
   @override
-  Future<MentorPaymentOrder> prepareDemoPayment(String id) async {
+  Future<MentorPaymentOrder> prepareDemoPayment(
+    String id, {
+    String? expertise,
+  }) async {
     checkouts++;
-    return super.prepareDemoPayment(id);
+    return super.prepareDemoPayment(id, expertise: expertise);
   }
 }
 

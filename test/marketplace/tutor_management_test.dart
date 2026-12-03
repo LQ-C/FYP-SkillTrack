@@ -11,22 +11,25 @@ import 'package:skilltrack/features/tutor_management/views/mentorship_screen.dar
 import 'package:skilltrack/features/tutor_management/widgets/tutor_forms.dart';
 import 'package:skilltrack/features/tutor_management/utils/qualification_file.dart';
 
-TutorProfile tutorProfile(String status, {String qualificationPath = ''}) =>
-    TutorProfile.fromJson({
-      'headline': 'Programming',
-      'expertise': 'Programming',
-      'experience': 'Five years building mobile applications.',
-      'credential_url': '',
-      'qualification_path': qualificationPath,
-      'teaching_preferences': 'Online, beginner-friendly sessions.',
-      'verification_status': status,
-      'review_note': '',
-    });
-Mentor mentor() => Mentor.fromJson({
+TutorProfile tutorProfile(
+  String status, {
+  String qualificationPath = '',
+  String expertise = 'Programming - Beginner',
+}) => TutorProfile.fromJson({
+  'headline': 'Programming',
+  'expertise': expertise,
+  'experience': 'Five years building mobile applications.',
+  'credential_url': '',
+  'qualification_path': qualificationPath,
+  'teaching_preferences': 'Online, beginner-friendly sessions.',
+  'verification_status': status,
+  'review_note': '',
+});
+Mentor mentor({String expertise = 'Programming'}) => Mentor.fromJson({
   'user_id': 'mentor',
   'full_name': 'Mentor Name',
   'headline': 'Flutter mentor',
-  'expertise': 'Programming',
+  'expertise': expertise,
   'teaching_preferences': 'Online',
   'average_rating': 4.5,
   'review_count': 2,
@@ -34,7 +37,8 @@ Mentor mentor() => Mentor.fromJson({
 
 class MemoryTutors implements TutorRepository {
   @override
-  Future<Mentor?> findMentor(String mentorId) async => (await directory()).where((m) => m.id == mentorId).firstOrNull;
+  Future<Mentor?> findMentor(String mentorId) async =>
+      (await directory()).where((m) => m.id == mentorId).firstOrNull;
 
   @override
   String userId = 'mentor';
@@ -48,16 +52,18 @@ class MemoryTutors implements TutorRepository {
   @override
   Future<void> savePaymentOffer(int amount) async {}
   @override
-  Future<MentorPaymentOrder> prepareDemoPayment(String mentorId) async =>
-      MentorPaymentOrder.fromJson({
-        'id': 'demo',
-        'mentor_id': mentorId,
-        'mentor_name': 'Mentor',
-        'learner_name': 'Student',
-        'amount': 5000,
-        'status': 'pending',
-        'created_at': DateTime.now().toIso8601String(),
-      });
+  Future<MentorPaymentOrder> prepareDemoPayment(
+    String mentorId, {
+    String? expertise,
+  }) async => MentorPaymentOrder.fromJson({
+    'id': 'demo',
+    'mentor_id': mentorId,
+    'mentor_name': 'Mentor',
+    'learner_name': 'Student',
+    'amount': 5000,
+    'status': 'pending',
+    'created_at': DateTime.now().toIso8601String(),
+  });
   @override
   Future<void> completeDemoPayment(String orderId, String outcome) async {}
   @override
@@ -69,6 +75,8 @@ class MemoryTutors implements TutorRepository {
   String accountRole = 'mentor';
   int directoryReads = 0;
   String? savedQualification;
+  String? savedExpertise;
+  String? savedHeadline;
   @override
   Future<String> role() async => accountRole;
   @override
@@ -120,6 +128,8 @@ class MemoryTutors implements TutorRepository {
   }) async {
     submitted = true;
     savedQualification = '';
+    savedExpertise = expertise;
+    savedHeadline = headline;
   }
 
   @override
@@ -192,13 +202,63 @@ void main() {
           theme: AppTheme.light,
           home: TutorProfileEditor(
             repository: repo,
-            profile: tutorProfile('unsubmitted'),
+            profile: tutorProfile(
+              'unsubmitted',
+              expertise: 'React, JavaScript',
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Upload qualification'), findsNothing);
       expect(find.text('Session duration'), findsNothing);
+      expect(find.text('Teaching category'), findsNothing);
+      final area = find.widgetWithText(
+        DropdownButtonFormField<String>,
+        'Areas of expertise',
+      );
+      expect(area, findsOneWidget);
+      expect(find.text('Remove area'), findsNothing);
+      await tester.ensureVisible(area.first);
+      await tester.tap(area.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Other'), findsNothing);
+      await tester.tap(find.text('Data Science').last);
+      await tester.pumpAndSettle();
+      final level = find.widgetWithText(
+        DropdownButtonFormField<String>,
+        'Expertise level',
+      );
+      await tester.ensureVisible(level.first);
+      await tester.tap(level.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Intermediate').last);
+      await tester.pumpAndSettle();
+      final addArea = find.text('Add expertise area');
+      await tester.ensureVisible(addArea);
+      await tester.tap(addArea);
+      await tester.pumpAndSettle();
+      final removeArea = find.text('Remove area');
+      expect(area, findsNWidgets(2));
+      expect(removeArea, findsOneWidget);
+      await tester.ensureVisible(removeArea);
+      await tester.tap(removeArea);
+      await tester.pumpAndSettle();
+      expect(area, findsOneWidget);
+      expect(removeArea, findsNothing);
+      await tester.ensureVisible(addArea);
+      await tester.tap(addArea);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(area.last);
+      await tester.tap(area.last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Programming').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(level.last);
+      await tester.tap(level.last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced').last);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Monday'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(SwitchListTile, 'Monday'));
@@ -209,6 +269,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.submitted, isTrue);
       expect(repo.savedQualification, '');
+      expect(repo.savedHeadline, 'Data Science');
+      expect(
+        repo.savedExpertise,
+        'Data Science - Intermediate\nProgramming - Advanced',
+      );
     },
   );
   testWidgets('publishing requires a selected free day', (tester) async {
