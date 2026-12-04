@@ -53,6 +53,7 @@ class _SkillTrackAppState extends State<SkillTrackApp>
   late final _generation = InitialGenerationCoordinator(
     widget.projectRepository,
     widget.taskGenerationRepository,
+    tasks: widget.kanbanRepository,
   );
   StreamSubscription<String?>? _accountSubscription;
   StreamSubscription<Object?>? _authSubscription;

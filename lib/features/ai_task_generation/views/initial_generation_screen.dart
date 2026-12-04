@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/router/app_router.dart';
-import '../../projects/viewmodels/create_project_view_model.dart';
+import '../view_models/generated_task_preview_state.dart';
 import '../view_models/initial_generation_coordinator.dart';
 import '../widgets/initial_generation_status.dart';
 
@@ -12,12 +12,14 @@ class InitialGenerationScreen extends StatefulWidget {
     required this.coordinator,
     required this.model,
     required this.onReady,
-    required this.onEdit,
+    this.onEdit,
+    this.onMinimise,
     required this.onDiscard,
   });
   final InitialGenerationCoordinator coordinator;
-  final CreateProjectViewModel model;
-  final VoidCallback onReady, onEdit, onDiscard;
+  final GeneratedTaskPreviewState model;
+  final VoidCallback onReady, onDiscard;
+  final VoidCallback? onEdit, onMinimise;
 
   @override
   State<InitialGenerationScreen> createState() =>
@@ -38,8 +40,7 @@ class _InitialGenerationScreenState extends State<InitialGenerationScreen> {
   void _observeCompletion() {
     if (widget.model.isGeneratingTasks) {
       _completedWhileCovered = false;
-    } else if (widget.model.pendingGeneratedTasks.isNotEmpty &&
-        _route?.isCurrent == false) {
+    } else if (widget.model.hasDraft && _route?.isCurrent == false) {
       _completedWhileCovered = true;
     }
   }
@@ -63,6 +64,10 @@ class _InitialGenerationScreenState extends State<InitialGenerationScreen> {
   void _minimise() {
     if (_leaving || ModalRoute.of(context)?.isCurrent != true) return;
     _leaving = true;
+    if (widget.onMinimise != null) {
+      widget.onMinimise!();
+      return;
+    }
     InitialGenerationScope.navigationOf(context)?.showProjects?.call();
     AppRouter.projectDashboard(context);
   }
@@ -70,8 +75,8 @@ class _InitialGenerationScreenState extends State<InitialGenerationScreen> {
   bool get _canReview =>
       !_leaving &&
       widget.coordinator.active &&
-      identical(widget.coordinator.model, widget.model) &&
-      widget.model.pendingGeneratedTasks.isNotEmpty &&
+      identical(widget.coordinator.plan, widget.model) &&
+      widget.model.hasDraft &&
       ModalRoute.of(context)?.isCurrent == true &&
       (WidgetsBinding.instance.lifecycleState == null ||
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
@@ -85,8 +90,8 @@ class _InitialGenerationScreenState extends State<InitialGenerationScreen> {
         final model = widget.model;
         final valid =
             widget.coordinator.active &&
-            identical(widget.coordinator.model, model);
-        final ready = valid && model.pendingGeneratedTasks.isNotEmpty;
+            identical(widget.coordinator.plan, model);
+        final ready = valid && model.hasDraft;
         if (current && ready && !_completedWhileCovered) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
@@ -162,10 +167,11 @@ class _InitialGenerationScreenState extends State<InitialGenerationScreen> {
                             onPressed: widget.coordinator.retry,
                             child: const Text('Retry'),
                           ),
-                          TextButton(
-                            onPressed: widget.onEdit,
-                            child: const Text('Edit project details'),
-                          ),
+                          if (widget.onEdit != null)
+                            TextButton(
+                              onPressed: widget.onEdit,
+                              child: const Text('Edit project details'),
+                            ),
                         ],
                         OutlinedButton(
                           onPressed: _minimise,

@@ -8,6 +8,8 @@ import '../models/generated_task_draft.dart';
 import '../models/task_generation_request.dart';
 
 abstract interface class GeneratedTaskPreviewState implements Listenable {
+  bool get hasDraft;
+  bool get isGeneratingTasks;
   bool get hasEditedPreview;
   TaskGenerationMode get generationMode;
   List<GeneratedTaskDraft> get pendingGeneratedTasks;

@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../../kanban/repositories/kanban_repository.dart';
+import 'append_task_generation_view_model.dart';
+import 'generated_task_preview_state.dart';
 import 'package:flutter/foundation.dart';
 import '../../projects/repositories/project_repository.dart';
 import '../../projects/viewmodels/create_project_view_model.dart';
@@ -6,9 +9,9 @@ import '../repositories/ai_task_generation_repository.dart';
 
 typedef GenerationFeedback = ({int attempt, String? error});
 
-/// In-memory initial generation only. App/session owns the existing editor VM.
+/// Owns the active in-memory generation operation for this signed-in session.
 class InitialGenerationCoordinator extends ChangeNotifier {
-  InitialGenerationCoordinator(this.projects, this.generator)
+  InitialGenerationCoordinator(this.projects, this.generator, {this.tasks})
     : _owner = projects.currentUserId {
     if (projects is ProjectSessionSource) {
       _session = (projects as ProjectSessionSource).userChanges.listen(
@@ -19,6 +22,93 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   StreamSubscription<String?>? _session;
   final ProjectRepository projects;
   final TaskGenerationRepository? generator;
+  final KanbanRepository? tasks;
+  AppendTaskGenerationViewModel? _board;
+  AppendTaskGenerationViewModel? get board => _board;
+  GeneratedTaskPreviewState? get plan => _board ?? _model;
+  String? _constraints, _replacementFeedback;
+  bool _boardStarted = false;
+  ({String boardId, int sequence, String? message})? lastBoardSave;
+  bool get _failed =>
+      visible &&
+      !plan!.hasDraft &&
+      !plan!.isGeneratingTasks &&
+      plan!.errorMessage != null;
+  bool get reserved => (_board != null || visible) && !_failed;
+  bool get boardBlocksCreation => _board != null && reserved;
+
+  bool _allowInitial() {
+    if (!active || boardBlocksCreation) return false;
+    if (_board != null) _clearBoard();
+    return true;
+  }
+
+  bool get canGenerateForBoard => tasks != null && generator != null && active;
+
+  AppendTaskGenerationViewModel? prepareBoard(
+    String projectId,
+    String boardId,
+  ) {
+    syncSession();
+    if (!canGenerateForBoard || reserved) return null;
+    if (_board != null) _clearBoard();
+    final m = AppendTaskGenerationViewModel(
+      projectId: projectId,
+      boardId: boardId,
+      projectRepository: projects,
+      taskRepository: tasks!,
+      generationRepository: generator!,
+    );
+    _board = m..addListener(_changed);
+    notifyListeners();
+    return m;
+  }
+
+  bool startBoard(
+    AppendTaskGenerationViewModel m,
+    String constraints,
+    String? feedback,
+  ) {
+    if (!active || !identical(_board, m) || _boardStarted) return false;
+    _model?.forgetFailedGeneration();
+    _constraints = constraints;
+    _replacementFeedback = feedback;
+    _boardStarted = true;
+    unawaited(retry());
+    return true;
+  }
+
+  void releasePreparation(AppendTaskGenerationViewModel m) {
+    if (!_boardStarted && identical(_board, m)) finishBoard(m);
+  }
+
+  void finishBoard(AppendTaskGenerationViewModel m) {
+    if (!identical(_board, m) ||
+        m.isConfirmingGeneratedTasks ||
+        m.isRevisingGeneratedTasks) {
+      return;
+    }
+    if (m.saved && active) {
+      lastBoardSave = (
+        boardId: m.boardId,
+        sequence: (lastBoardSave?.sequence ?? 0) + 1,
+        message: m.feedbackMessage,
+      );
+    }
+    _clearBoard();
+    notifyListeners();
+  }
+
+  void _clearBoard() {
+    _board?.removeListener(_changed);
+    _board?.dispose();
+    _board = null;
+    _boardStarted = false;
+    _constraints = _replacementFeedback = null;
+    _feedback = null;
+    _wasGenerating = false;
+  }
+
   String? _owner;
   CreateProjectViewModel? _model;
   bool createOpen = false;
@@ -27,7 +117,7 @@ class InitialGenerationCoordinator extends ChangeNotifier {
     if (_disposed || !identical(model, _model)) return;
     createOpen = false;
     if (!model.hasGenerationAttempt && !model.isSaving) {
-      _clear();
+      _clearInitial();
     }
     Future.microtask(() {
       if (!_disposed) notifyListeners();
@@ -35,18 +125,22 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   }
 
   CreateProjectViewModel? get model => _model;
-  bool get active => _owner != null && projects.currentUserId == _owner;
+  bool get active =>
+      !_disposed && _owner != null && projects.currentUserId == _owner;
   bool get visible =>
       active &&
-      _model != null &&
-      _model!.hasGenerationAttempt &&
-      _model!.confirmedProject == null;
+      (_board != null
+          ? _boardStarted
+          : _model != null &&
+                _model!.hasGenerationAttempt &&
+                _model!.confirmedProject == null);
   CreateProjectViewModel obtain() {
     syncSession();
-    if (_model?.confirmedProject != null) _clear();
+    if (_model?.confirmedProject != null) _clearInitial();
     return _model ??= (CreateProjectViewModel(
       projects,
       generationRepository: generator,
+      canStartGeneration: _allowInitial,
     )..addListener(_changed));
   }
 
@@ -62,7 +156,13 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   GenerationFeedback? get feedback => visible ? _feedback : null;
 
   void _changed() {
-    final m = _model!;
+    final m = plan!;
+    if (m is AppendTaskGenerationViewModel && m.saved) {
+      // Release after the editor finishes notifying its preview listeners.
+      scheduleMicrotask(() {
+        if (!_disposed) finishBoard(m);
+      });
+    }
     if (m.isGeneratingTasks && !_wasGenerating) {
       _attempt++;
       _feedback = null;
@@ -76,13 +176,29 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   }
 
   void syncSession() {
-    if (_owner == projects.currentUserId) return;
-    _clear();
+    if (_disposed || _owner == projects.currentUserId) return;
+    _clearBoard();
+    _clearInitial();
+    lastBoardSave = null;
     _owner = projects.currentUserId;
     notifyListeners();
   }
 
   Future<void> retry() async {
+    final operation = _board;
+    if (operation != null) {
+      if (!active ||
+          !_boardStarted ||
+          operation.isGeneratingTasks ||
+          operation.hasDraft) {
+        return;
+      }
+      await operation.generateMoreTasks(
+        constraints: _constraints,
+        replacementFeedback: _replacementFeedback,
+      );
+      return;
+    }
     final current = _model;
     if (!active || current == null || current.isGeneratingTasks) return;
     await current.generateTaskPreview(
@@ -93,20 +209,31 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   }
 
   bool discard() {
+    if (_board != null) {
+      if (_board!.isConfirmingGeneratedTasks ||
+          _board!.isRevisingGeneratedTasks ||
+          _board!.hasPendingSave) {
+        return false;
+      }
+      finishBoard(_board!);
+      return true;
+    }
     if (_model?.isSaving == true ||
         _model?.hasPendingConfirmation == true ||
         createOpen) {
       return false;
     }
-    _clear();
+    _clearInitial();
     notifyListeners();
     return true;
   }
 
-  void _clear() {
+  void _clearInitial() {
     createOpen = false;
-    _feedback = null;
-    _wasGenerating = false;
+    if (_board == null) {
+      _feedback = null;
+      _wasGenerating = false;
+    }
     _model?.removeListener(_changed);
     _model?.dispose();
     _model = null;
@@ -116,7 +243,8 @@ class InitialGenerationCoordinator extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _session?.cancel();
-    _clear();
+    _clearBoard();
+    _clearInitial();
     super.dispose();
   }
 }

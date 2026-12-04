@@ -1,6 +1,7 @@
 import '../../../app/widgets/unsaved_changes_guard.dart';
 import '../../../app/widgets/app_snack_bar.dart';
-import '../../ai_task_generation/models/task_generation_request.dart';
+import '../../ai_task_generation/widgets/initial_generation_status.dart';
+import '../../ai_task_generation/view_models/initial_generation_coordinator.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -12,7 +13,6 @@ import 'package:flutter/services.dart';
 import '../../../app/widgets/app_content.dart';
 
 import '../../../app/router/app_router.dart';
-import '../../ai_task_generation/view_models/append_task_generation_view_model.dart';
 import '../utils/kanban_colors.dart';
 import '../models/kanban_filter.dart';
 import '../models/kanban_sort.dart';
@@ -39,14 +39,12 @@ class KanbanBoardScreen extends StatefulWidget {
     required this.boardId,
     required this.projectName,
     this.projectStatus = 'active',
-    this.appendViewModel,
   }) : assert(boardId != '');
   final KanbanViewModel viewModel;
   final String projectId;
   final String boardId;
   final String projectName;
   final String projectStatus;
-  final AppendTaskGenerationViewModel? appendViewModel;
   @override
   State<KanbanBoardScreen> createState() => _KanbanBoardScreenState();
 }
@@ -93,6 +91,34 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
   bool _showSearch = false;
   String? _openingRouteId;
   bool _isShowingOverlay = false;
+  InitialGenerationCoordinator? _generation;
+  int _seenSave = 0;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final c = InitialGenerationScope.maybeOf(context);
+    if (identical(c, _generation)) return;
+    _generation?.removeListener(_generationChanged);
+    _generation = c;
+    _seenSave = c?.lastBoardSave?.sequence ?? 0;
+    c?.addListener(_generationChanged);
+  }
+
+  void _generationChanged() {
+    final save = _generation?.lastBoardSave;
+    if (save == null) _seenSave = 0;
+    if (save != null && save.sequence != _seenSave) {
+      _seenSave = save.sequence;
+      if (save.boardId == widget.boardId && _generation!.active) {
+        unawaited(_refreshWithEntrance());
+        if (save.message != null && mounted) {
+          showAppSnackBar(context, save.message!, tone: SnackTone.success);
+        }
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
   bool get _navigationBusy => _openingRouteId != null || _isShowingOverlay;
   @override
   void initState() {
@@ -113,6 +139,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
 
   @override
   void dispose() {
+    _generation?.removeListener(_generationChanged);
     widget.viewModel.removeListener(_onModelChanged);
     _search.dispose();
     _dragPointer.dispose();
@@ -734,133 +761,83 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
 
   Future<void> _generateMoreTasks({bool replacement = false}) async {
     if (_navigationBusy) return;
+    final c = _generation;
+    if (c == null) return;
+    final append = c.prepareBoard(widget.projectId, widget.boardId);
+    if (append == null) {
+      if (c.visible) showActiveGenerationMessage(context, c);
+      return;
+    }
     setState(() => _openingRouteId = 'generate');
     try {
-      final append = widget.appendViewModel;
-      if (append == null || append.isGeneratingTasks) return;
-      if (append.pendingGeneratedTasks.isNotEmpty &&
-          (append.generationMode == TaskGenerationMode.replace) !=
-              replacement) {
-        append.cancelGeneratedTaskPreview();
+      final savedConstraints = await append.loadGenerationConstraints();
+      if (!mounted ||
+          !identical(c.board, append) ||
+          !c.active ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
       }
-      if (append.pendingGeneratedTasks.isEmpty) {
-        final savedConstraints = await append.loadGenerationConstraints();
-        if (!mounted) return;
-        if (savedConstraints == null) {
-          final message = append.errorMessage;
-          if (message != null) {
-            showAppSnackBar(context, message, tone: SnackTone.error);
-          }
-          return;
+      if (savedConstraints == null) {
+        final message = append.errorMessage;
+        if (message != null) {
+          showAppSnackBar(context, message, tone: SnackTone.error);
         }
-        FocusScope.of(context).unfocus();
-        String? replacementFeedback;
-        if (replacement) {
-          final input = TextEditingController();
-          replacementFeedback = await showDialog<String>(
-            context: context,
-            builder: (dialogContext) => StatefulBuilder(
-              builder: (context, setDialogState) => UnsavedChangesGuard(
-                dirty: () => input.text.trim().isNotEmpty,
-                child: AlertDialog(
-                  title: const Text('Regenerate Task List'),
-                  content: TextField(
-                    controller: input,
-                    maxLength: 1000,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Required follow-up feedback',
-                    ),
-                    onChanged: (_) => setDialogState(() {}),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => UnsavedChangesGuard.back(dialogContext),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: input.text.trim().isEmpty
-                          ? null
-                          : () => AppRouter.back(
-                              dialogContext,
-                              input.text.trim(),
-                            ),
-                      child: const Text('Generate'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-          Future<void>.delayed(
-            const Duration(milliseconds: 400),
-            input.dispose,
-          );
-          if (!mounted || replacementFeedback == null) return;
-        }
-        final constraints = replacement
-            ? savedConstraints
-            : await showDialog<String>(
-                context: context,
-                builder: (_) => TaskGenerationConstraintsDialog(
-                  initialConstraints: savedConstraints,
-                ),
-              );
-        if (!mounted || constraints == null) return;
-        final request = append.generateMoreTasks(
-          constraints: constraints,
-          replacementFeedback: replacementFeedback,
-        );
-        showDialog<void>(
+        return;
+      }
+      FocusScope.of(context).unfocus();
+      String? replacementFeedback;
+      if (replacement) {
+        final input = TextEditingController();
+        replacementFeedback = await showDialog<String>(
           context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) => PopScope(
-            canPop: false,
-            child: Center(
-              child: Card(
-                margin: const EdgeInsets.all(28),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(),
-                      const SizedBox(height: 20),
-                      Text(
-                        replacement
-                            ? 'Generating replacement tasks…'
-                            : 'Generating additional tasks…',
-                        style: Theme.of(dialogContext).textTheme.titleMedium,
-                      ),
-                    ],
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) => UnsavedChangesGuard(
+              dirty: () => input.text.trim().isNotEmpty,
+              child: AlertDialog(
+                title: const Text('Regenerate Task List'),
+                content: TextField(
+                  controller: input,
+                  maxLength: 1000,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Required follow-up feedback',
                   ),
+                  onChanged: (_) => setDialogState(() {}),
                 ),
+                actions: [
+                  TextButton(
+                    onPressed: () => UnsavedChangesGuard.back(dialogContext),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: input.text.trim().isEmpty
+                        ? null
+                        : () =>
+                              AppRouter.back(dialogContext, input.text.trim()),
+                    child: const Text('Generate'),
+                  ),
+                ],
               ),
             ),
           ),
         );
-        final drafts = await request;
-        if (!mounted) return;
-        // This context belongs to the board beneath the busy dialog.
-        Navigator.of(context).pop();
-        if (drafts == null) {
-          final message = append.errorMessage;
-          if (message != null) {
-            showAppSnackBar(context, message, tone: SnackTone.error);
-          }
-          return;
-        }
+        Future<void>.delayed(const Duration(milliseconds: 400), input.dispose);
+        if (!mounted || replacementFeedback == null) return;
       }
-      final added = await AppRouter.additionalTaskPreview(context, append);
-      if (!mounted || added != true) return;
-      await _refreshWithEntrance();
-      if (!mounted) return;
-      final feedback = append.feedbackMessage;
-      if (feedback != null) {
-        showAppSnackBar(context, feedback, tone: SnackTone.success);
-        append.clearFeedback();
+      final constraints = replacement
+          ? savedConstraints
+          : await showDialog<String>(
+              context: context,
+              builder: (_) => TaskGenerationConstraintsDialog(
+                initialConstraints: savedConstraints,
+              ),
+            );
+      if (!mounted || constraints == null) return;
+      if (c.startBoard(append, constraints, replacementFeedback)) {
+        await AppRouter.openGeneration(context, c);
       }
     } finally {
+      c.releasePreparation(append);
       if (mounted) setState(() => _openingRouteId = null);
     }
   }
@@ -1145,6 +1122,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
       case 'regenerate':
         _generateMoreTasks(replacement: true);
         return;
+      case 'active-plan':
+        unawaited(AppRouter.openGeneration(context, _generation!));
+        return;
       case 'generate-more':
         _generateMoreTasks();
         return;
@@ -1281,7 +1261,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
       };
       final noResults =
           !empty && columns.values.every((tasks) => tasks.isEmpty);
-      final append = widget.appendViewModel;
+      final canGenerate = _generation?.canGenerateForBoard == true;
+      final reserved = _generation?.reserved == true;
       return Scaffold(
         appBar: AppBar(
           leading: IconButton(
@@ -1359,21 +1340,28 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen>
                   value: 'archived',
                   child: Text('Archived Tasks'),
                 ),
-                if (append != null &&
+                if (canGenerate &&
                     widget.projectStatus != 'archived' &&
                     model.boardId != null &&
                     !model.isBoardArchived)
-                  const PopupMenuItem(
+                  PopupMenuItem(
+                    enabled: !reserved,
                     value: 'generate-more',
                     child: Text('Generate More Tasks'),
                   ),
-                if (append != null &&
+                if (canGenerate &&
                     widget.projectStatus != 'archived' &&
                     model.boardId != null &&
                     !model.isBoardArchived)
-                  const PopupMenuItem(
+                  PopupMenuItem(
+                    enabled: !reserved,
                     value: 'regenerate',
                     child: Text('Regenerate Task List'),
+                  ),
+                if (_generation?.visible == true)
+                  const PopupMenuItem(
+                    value: 'active-plan',
+                    child: Text('Return to active task plan'),
                   ),
                 const PopupMenuItem(
                   value: 'archive',

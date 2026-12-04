@@ -91,26 +91,8 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
   Future<void> _discardPlan() async {
     final c = _coordinator;
     if (c == null || _model.isSaving || _model.hasPendingConfirmation) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard task plan?'),
-        content: const Text(
-          'This clears this local plan. A request already sent may continue processing at the provider. Plans are kept only while this app session is running.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep plan'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true || !identical(c.model, _model)) return;
+    final confirmed = await confirmDiscardGeneration(context);
+    if (!mounted || confirmed != true || !identical(c.plan, _model)) return;
     c.createOpen = false;
     if (c.discard()) {
       AppRouter.back(context);
@@ -291,6 +273,10 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
         _model.isSaving) {
       return;
     }
+    if (_coordinator?.boardBlocksCreation == true) {
+      showActiveGenerationMessage(context, _coordinator!);
+      return;
+    }
     FocusScope.of(context).unfocus();
     final request = _model.generateTaskPreview(
       name: _name.text,
@@ -343,7 +329,7 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     final editing = widget.project != null;
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: _model,
+      listenable: Listenable.merge([_model, ?coordinator]),
       builder: (context, child) => UnsavedChangesGuard(
         changes: Listenable.merge([_name, _description, _constraints]),
         blocked: () =>
@@ -505,9 +491,16 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                                       _model.isSaving ||
                                           _model.isGeneratingTasks
                                       ? null
+                                      : coordinator?.boardBlocksCreation == true
+                                      ? () => AppRouter.openGeneration(
+                                          context,
+                                          coordinator!,
+                                        )
                                       : _generateTasks,
                                   child: Text(
-                                    _model.hasPendingConfirmation
+                                    coordinator?.boardBlocksCreation == true
+                                        ? 'Return to active task plan'
+                                        : _model.hasPendingConfirmation
                                         ? 'Retry Saving Tasks'
                                         : 'Generate Tasks',
                                   ),

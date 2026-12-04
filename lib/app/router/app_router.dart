@@ -1,3 +1,5 @@
+import '../../features/ai_task_generation/view_models/initial_generation_coordinator.dart';
+import '../../features/ai_task_generation/views/initial_generation_screen.dart';
 import '../../features/ai_task_generation/widgets/initial_generation_status.dart';
 import '../widgets/unsaved_changes_guard.dart';
 import '../../features/task_calendar/repositories/task_calendar_repository.dart';
@@ -57,6 +59,7 @@ class AppRoutes {
   static const projectDashboard = '/projects';
   static const createProject = '/projects/create';
   static const taskCalendar = '/projects/calendar';
+  static const boardGeneration = '/projects/board/generation';
   static const generatedTaskPreview = '/projects/create/generated-tasks';
   static const editProject = '/projects/edit';
   static const kanbanBoard = '/projects/board';
@@ -93,7 +96,7 @@ class EditProjectRouteArgs {
 class GeneratedTaskPreviewRouteArgs {
   const GeneratedTaskPreviewRouteArgs(this.viewModel);
   final GeneratedTaskPreviewState viewModel;
-  bool get isValid => viewModel.pendingGeneratedTasks.isNotEmpty;
+  bool get isValid => viewModel.hasDraft;
 }
 
 class CreateTaskRouteArgs extends BoardRouteArgs {
@@ -245,6 +248,44 @@ class AppRouter {
           resumeGeneration: arguments == true,
           generationRepository: taskGenerationRepository,
         );
+      case AppRoutes.boardGeneration:
+        page = Builder(
+          builder: (context) {
+            final c = InitialGenerationScope.maybeOf(context);
+            if (arguments is! AppendTaskGenerationViewModel ||
+                c == null ||
+                !identical(c.board, arguments)) {
+              return const _RouteUnavailable();
+            }
+            void review() {
+              if (!c.active ||
+                  !identical(c.board, arguments) ||
+                  !arguments.hasDraft ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
+              Navigator.of(context).pushReplacementNamed<dynamic, void>(
+                AppRoutes.generatedTaskPreview,
+                arguments: GeneratedTaskPreviewRouteArgs(arguments),
+              );
+            }
+
+            return InitialGenerationScreen(
+              coordinator: c,
+              model: arguments,
+              onReady: review,
+              onMinimise: () => back(context),
+              onDiscard: () async {
+                if (await confirmDiscardGeneration(context) == true &&
+                    context.mounted &&
+                    identical(c.board, arguments) &&
+                    c.discard()) {
+                  back(context);
+                }
+              },
+            );
+          },
+        );
       case AppRoutes.generatedTaskPreview:
         page = arguments is GeneratedTaskPreviewRouteArgs && arguments.isValid
             ? GeneratedTaskPreviewScreen(viewModel: arguments.viewModel)
@@ -262,7 +303,6 @@ class AppRouter {
                 args: arguments,
                 repository: kanbanRepository,
                 projectRepository: projectRepository,
-                generationRepository: taskGenerationRepository,
               )
             : const _RouteUnavailable(board: true);
       case AppRoutes.createTask:
@@ -344,7 +384,7 @@ class AppRouter {
     final key = (navigator, name);
     if (!_opening.add(key)) return;
     try {
-      await navigator.pushNamed<void>(name, arguments: arguments);
+      await navigator.pushNamed<dynamic>(name, arguments: arguments);
     } finally {
       _opening.remove(key);
     }
@@ -389,15 +429,41 @@ class AppRouter {
     }
   }
 
-  static Future<bool?> additionalTaskPreview(
+  static Future<void> openGeneration(
     BuildContext context,
-    GeneratedTaskPreviewState viewModel,
-  ) async =>
-      (await Navigator.of(context).pushNamed<dynamic>(
-            AppRoutes.generatedTaskPreview,
-            arguments: GeneratedTaskPreviewRouteArgs(viewModel),
-          ))
-          as bool?;
+    InitialGenerationCoordinator c, {
+    GenerationStatusNavigation? navigation,
+  }) async {
+    if (!c.visible) return;
+    final nav = navigation ?? InitialGenerationScope.navigationOf(context);
+    if (nav?.viewingGeneration(c) == true) return;
+    final existing = nav?.routeForPlan(c);
+    if (existing != null) {
+      await UnsavedChangesGuard.returnTo(
+        Navigator.of(context),
+        (r) => identical(r, existing),
+      );
+      return;
+    }
+    final board = c.board;
+    if (board != null) {
+      if (board.hasDraft) {
+        await _pushOnce(
+          context,
+          AppRoutes.generatedTaskPreview,
+          arguments: GeneratedTaskPreviewRouteArgs(board),
+        );
+      } else {
+        await _pushOnce(context, AppRoutes.boardGeneration, arguments: board);
+      }
+    } else if (c.model!.hasDraft) {
+      await generatedTaskPreview(context, c.model!);
+    } else if (nav?.containsCreation == true) {
+      await returnToCreation(context);
+    } else {
+      await createProject(context, resumeGeneration: true);
+    }
+  }
 
   static Future<ProjectWithProgress?> editProject(
     BuildContext context,
@@ -615,12 +681,10 @@ class _BoardRoute extends StatefulWidget {
     required this.args,
     required this.repository,
     required this.projectRepository,
-    required this.generationRepository,
   });
   final BoardRouteArgs args;
   final KanbanRepository repository;
   final ProjectRepository projectRepository;
-  final TaskGenerationRepository? generationRepository;
 
   @override
   State<_BoardRoute> createState() => _BoardRouteState();
@@ -632,21 +696,9 @@ class _BoardRouteState extends State<_BoardRoute> {
     projectRepository: widget.projectRepository,
     projectId: widget.args.projectId,
   );
-  late final AppendTaskGenerationViewModel? _append =
-      widget.generationRepository == null
-      ? null
-      : AppendTaskGenerationViewModel(
-          projectId: widget.args.projectId,
-          boardId: widget.args.boardId,
-          projectRepository: widget.projectRepository,
-          taskRepository: widget.repository,
-          generationRepository: widget.generationRepository!,
-        );
-
   @override
   void dispose() {
     _model.dispose();
-    _append?.dispose();
     super.dispose();
   }
 
@@ -654,7 +706,6 @@ class _BoardRouteState extends State<_BoardRoute> {
   Widget build(BuildContext context) => GenerationFeedbackMessenger(
     child: KanbanBoardScreen(
       viewModel: _model,
-      appendViewModel: _append,
       projectId: widget.args.projectId,
       boardId: widget.args.boardId,
       projectName: widget.args.projectName,

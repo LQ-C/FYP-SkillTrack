@@ -476,6 +476,7 @@ async function lockedSetup(t) {
  await db.exec(await readFile(new URL('../migrations/010_recommendation_prerequisites.sql',import.meta.url),'utf8'));
  await db.exec('create table task_checklist_items(id uuid primary key default gen_random_uuid(),task_id uuid not null references kanban_tasks(id),title varchar(300) not null,position integer not null,is_completed boolean default false)');
  await db.exec(await readFile(new URL('../migrations/011_task_recommendation_checklist_context.sql',import.meta.url),'utf8'));
+ await db.exec(await migrationSql('015_stalled_alert_optional_resource_title.sql'));
  const version=(await db.query('select source_version from resource_embeddings')).rows[0].source_version;
  const previews=(user=owner,ids=null)=>db.query('select * from recommendation_previews_for_recipient($1,$2,$3)',[task,user,ids]);
  const complete=(token,sources=[{resource_id:relevant,source_version:version}])=>db.query("select complete_task_recommendations($1,$2,$3,$4,'gte-small','skilltrack-v1-chunk400-mean-l2') result",[task,owner,token,JSON.stringify(sources)]);
@@ -537,6 +538,59 @@ test('preview discovery excludes hidden, draft, unlisted, nonpublisher and stale
  await db.exec('commit');
  await db.exec("update kanban_tasks set title='Configure Flutter project',description='Initialize Supabase client SDK'");
  assert.deepEqual(await match(db,[relevant]),[]);
+});
+
+test('final stalled alert RPC handles optional recommendations and one notification per episode', async t => {
+ const {db, episode, version} = await lockedSetup(t);
+ const context = await checklistContext(db, 'automatic');
+ const withoutResource = (recipient = owner) =>
+   db.query('select public.enqueue_stalled_period_alert($1,$2,$3) as created', [task,recipient,episode]);
+ const withResource = () =>
+   db.query('select public.enqueue_stalled_period_alert($1,$2,$3,$4,$5,$6) as created',
+     [task,owner,episode,relevant,version,context.source_version]);
+
+ for (const scenario of [
+   {name:'recommendations off without a resource', stalled:true, rec:false, expected:'STALLED_TASK'},
+   {name:'recommendations off with a resource', stalled:true, rec:false, candidate:true, expected:'STALLED_TASK'},
+   {name:'recommendations on without a match', stalled:true, rec:true, expected:'STALLED_TASK'},
+   {name:'withdrawn match', stalled:true, rec:true, candidate:true, hidden:true, expected:'STALLED_TASK'},
+   {name:'eligible recommendation', stalled:false, rec:true, candidate:true, expected:'LEARNING_RESOURCE_RECOMMENDATION'},
+   {name:'both disabled', stalled:false, rec:false, candidate:true},
+   {name:'not stalled', stalled:true, rec:true, ineligible:true},
+ ]) {
+   await t.test(scenario.name, async () => {
+     await db.exec('begin');
+     try {
+       await db.query(`insert into notification_preferences(user_id,stalled_task_enabled,recommendation_enabled)
+         values ($1,$2,$3) on conflict (user_id) do update set stalled_task_enabled=excluded.stalled_task_enabled,
+         recommendation_enabled=excluded.recommendation_enabled`, [owner,scenario.stalled,scenario.rec]);
+       if (scenario.hidden) await db.query('update learning_resources set moderation_hidden=true where id=$1',[relevant]);
+       if (scenario.ineligible) await db.query('update kanban_tasks set is_stalled=false where id=$1',[task]);
+       assert.equal((await withoutResource(stranger)).rows[0].created, false);
+       const result = await (scenario.candidate ? withResource() : withoutResource());
+       assert.equal(result.rows[0].created, Boolean(scenario.expected));
+       assert.equal((await withoutResource()).rows[0].created, false);
+       const {rows} = await db.query('select user_id,task_id,type,context_type,message,action_data from notifications');
+       assert.deepEqual(rows.map(row => row.type), scenario.expected ? [scenario.expected] : []);
+       if (rows.length) {
+         const [row] = rows;
+         assert.equal(row.user_id, owner);
+         assert.equal(row.task_id, task);
+         if (row.type === 'STALLED_TASK') {
+           assert.equal(row.context_type, 'TASK');
+           assert.match(row.message, /stagnation score of 70\/100/);
+           assert.deepEqual(Object.keys(row.action_data), ['stalled_at']);
+         } else {
+           assert.equal(row.context_type, 'RECOMMENDATION');
+           assert.equal(row.action_data.resource_id, relevant);
+           assert.match(row.message, /Flutter row layout/);
+         }
+       }
+     } finally {
+       await db.exec('rollback');
+     }
+   });
+ }
 });
 
 test('locked stalled notifications retain safe titles and task recommendation destination',async t=>{

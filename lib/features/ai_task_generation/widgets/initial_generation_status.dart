@@ -3,6 +3,48 @@ import '../../../app/router/app_router.dart';
 import '../../../app/widgets/app_snack_bar.dart';
 import '../view_models/initial_generation_coordinator.dart';
 
+Future<bool?> confirmDiscardGeneration(
+  BuildContext context,
+) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Discard task plan?'),
+    content: const Text(
+      'This clears this local plan. A request already sent may continue processing at the provider. Plans are kept only while this app session is running.',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Keep plan'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, true),
+        child: const Text('Discard'),
+      ),
+    ],
+  ),
+);
+
+void showActiveGenerationMessage(
+  BuildContext context,
+  InitialGenerationCoordinator coordinator,
+) {
+  final operation = coordinator.plan;
+  showAppSnackBar(
+    context,
+    'You already have a task plan in progress.',
+    actionGroup: coordinator,
+    action: SnackBarAction(
+      label: 'Return',
+      onPressed: () {
+        if (context.mounted && identical(coordinator.plan, operation)) {
+          AppRouter.openGeneration(context, coordinator);
+        }
+      },
+    ),
+  );
+}
+
 class InitialGenerationScope extends InheritedWidget {
   const InitialGenerationScope({
     super.key,
@@ -53,11 +95,22 @@ class GenerationStatusNavigation extends NavigatorObserver with ChangeNotifier {
   bool viewingGeneration(InitialGenerationCoordinator c) {
     final page = _routes.where((r) => r is! PopupRoute).lastOrNull;
     final args = page?.settings.arguments;
-    return page?.settings.name == AppRoutes.createProject ||
+    return (page?.settings.name == AppRoutes.createProject &&
+            c.board == null) ||
+        (page?.settings.name == AppRoutes.boardGeneration &&
+            identical(args, c.board)) ||
         (args is GeneratedTaskPreviewRouteArgs &&
-            identical(args.viewModel, c.model));
+            identical(args.viewModel, c.plan));
   }
 
+  Route<dynamic>? routeForPlan(InitialGenerationCoordinator c) =>
+      _routes.where((r) {
+        final args = r.settings.arguments;
+        return (args is GeneratedTaskPreviewRouteArgs &&
+                identical(args.viewModel, c.plan)) ||
+            (r.settings.name == AppRoutes.boardGeneration &&
+                identical(args, c.board));
+      }).lastOrNull;
   bool get containsCreation =>
       _routes.any((r) => r.settings.name == AppRoutes.createProject);
   bool rootHasNavigation = true, rootHasAction = true;
@@ -272,7 +325,7 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus>
         onPressed: () {
           if (!relevant()) return;
           if (ready) {
-            AppRouter.generatedTaskPreview(host, c.model!);
+            AppRouter.openGeneration(host, c);
           } else {
             c.retry();
           }
@@ -309,14 +362,7 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => opening = false);
     });
-    final m = c.model!;
-    if (m.pendingGeneratedTasks.isNotEmpty) {
-      await AppRouter.generatedTaskPreview(context, m);
-    } else if (nav?.containsCreation == true) {
-      await AppRouter.returnToCreation(context);
-    } else {
-      await AppRouter.createProject(context, resumeGeneration: true);
-    }
+    await AppRouter.openGeneration(context, c, navigation: nav);
   }
 
   @override
@@ -326,7 +372,7 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus>
       if (widget.navigation != null) widget.navigation!,
     ]),
     builder: (context, _) {
-      final c = widget.coordinator, m = c.model;
+      final c = widget.coordinator, m = c.plan;
       final media = MediaQuery.of(context);
       if (!c.visible ||
           (widget.navigation?.viewingGeneration(c) ?? c.createOpen) ||
@@ -336,8 +382,7 @@ class _InitialGenerationStatusState extends State<InitialGenerationStatus>
           widget.navigation?.hidden == true) {
         return const SizedBox.shrink();
       }
-      final generating = m.isGeneratingTasks,
-          ready = m.pendingGeneratedTasks.isNotEmpty;
+      final generating = m.isGeneratingTasks, ready = m.hasDraft;
       final label = generating
           ? 'Generating tasks. Return to your plan'
           : ready

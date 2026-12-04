@@ -50,12 +50,12 @@ async function schema(db) {
 const scenarios = [
   { name: 'fresh', pending: migrations },
   { name: 'local', commit: local, pending: migrations.slice(11) },
-  { name: 'teammate', commit: teammate, pending: [...migrations.slice(8, 11), migrations[13]] },
+  { name: 'teammate', commit: teammate, pending: [...migrations.slice(8, 11), ...migrations.slice(13)] },
   {
     name: 'teammate README without original 022 and 023',
     commit: teammate,
     omitted: ['022', '023'],
-    pending: [...migrations.slice(6, 11), migrations[13]],
+    pending: [...migrations.slice(6, 11), ...migrations.slice(13)],
   },
 ];
 
@@ -85,7 +85,7 @@ async function checkBookingDates(db) {
 
 test('fresh install and branch upgrades converge in isolated PostgreSQL', async () => {
   const versions = migrations.map(name => name.slice(0, 3));
-  assert.deepEqual(versions, Array.from({ length: 14 }, (_, i) => String(i + 1).padStart(3, '0')));
+  assert.deepEqual(versions, Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(3, '0')));
   let expected;
   for (const scenario of scenarios) {
     const db = new PGlite({ extensions: { vector, pgcrypto, uuid_ossp, pg_stat_statements } });

@@ -20,13 +20,23 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
   AppendTaskGenerationViewModel({
     required this.projectId,
     required this.boardId,
+    this.requestTimeout = const Duration(seconds: 120),
     required ProjectRepository projectRepository,
     required KanbanRepository taskRepository,
     required TaskGenerationRepository generationRepository,
-  }) : _projects = projectRepository,
+  }) : _owner = projectRepository.currentUserId,
+       _projects = projectRepository,
        _tasks = taskRepository,
        _generator = generationRepository;
 
+  final Duration requestTimeout;
+  final String? _owner;
+  bool get _current =>
+      !_disposed && _owner != null && _owner == _projects.currentUserId;
+  @override
+  bool get hasDraft => _pending != null;
+  bool saved = false;
+  bool get hasPendingSave => _saveDraft != null;
   final String projectId;
   final String boardId;
   final ProjectRepository _projects;
@@ -58,6 +68,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
   @override
   bool get canCustomizeGeneratedTasks =>
       !_disposed && !_isGenerating && _saveDraft == null;
+  @override
   bool get isGeneratingTasks => _isGenerating;
   @override
   bool get isConfirmingGeneratedTasks => _isConfirming;
@@ -75,17 +86,19 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       UnmodifiableListView(_pending ?? const <GeneratedTaskDraft>[]);
 
   Future<String?> loadGenerationConstraints() async {
-    if (_disposed) return null;
+    if (!_current) return null;
     if (_pending != null) return _pendingConstraints;
     try {
-      final project = await _projects.getProject(projectId);
-      if (_disposed) return null;
+      final project = await _projects
+          .getProject(projectId)
+          .timeout(requestTimeout);
+      if (!_current) return null;
       if (project == null || project.status == 'archived') {
         throw const AppException(AppErrorMessages.requestFailed);
       }
       return project.constraints ?? '';
     } catch (error) {
-      if (!_disposed) {
+      if (_current) {
         _errorMessage = AppException.messageFor(error);
         notifyListeners();
       }
@@ -97,7 +110,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
     String? constraints,
     String? replacementFeedback,
   }) async {
-    if (_disposed || _isGenerating || _isConfirming || _isRevising) return null;
+    if (!_current || _isGenerating || _isConfirming || _isRevising) return null;
     if (_pending != null) return pendingGeneratedTasks;
     _replacement = replacementFeedback != null;
     if (_replacement &&
@@ -119,9 +132,14 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
     _feedbackMessage = null;
     notifyListeners();
     try {
-      final project = await _projects.getProject(projectId);
-      final activeBoard = await _projects.getProjectBoard(projectId);
-      if (_disposed) return null;
+      final project = await _projects
+          .getProject(projectId)
+          .timeout(requestTimeout);
+      if (!_current) return null;
+      final activeBoard = await _projects
+          .getProjectBoard(projectId)
+          .timeout(requestTimeout);
+      if (!_current) return null;
       if (project == null ||
           project.status == 'archived' ||
           activeBoard != boardId) {
@@ -152,25 +170,35 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       }
       if (_replacement) {
         final context = await (_tasks as TaskListReplacementRepository)
-            .replacementContext(boardId);
+            .replacementContext(boardId)
+            .timeout(requestTimeout);
+        if (!_current) return null;
         _replacementVersion = context['version'] as String;
         replacementCount = context['count'] as int;
       }
-      final existing = await _tasks.getTaskSummaries(boardId);
-      final milestones = await _projects.getProjectMilestones(projectId);
-      final generated = await _generator.generate(
-        title: project.name,
-        description: description,
-        feedback: replacementFeedback ?? '',
-        constraints: requestConstraints,
-        projectId: projectId,
-        existingMilestones: milestones,
-        startDate: start,
-        endDate: end,
-        mode: generationMode,
-        existingTasks: existing.take(100).toList(),
-      );
-      if (_disposed) return null;
+      final existing = await _tasks
+          .getTaskSummaries(boardId)
+          .timeout(requestTimeout);
+      if (!_current) return null;
+      final milestones = await _projects
+          .getProjectMilestones(projectId)
+          .timeout(requestTimeout);
+      if (!_current) return null;
+      final generated = await _generator
+          .generate(
+            title: project.name,
+            description: description,
+            feedback: replacementFeedback ?? '',
+            constraints: requestConstraints,
+            projectId: projectId,
+            existingMilestones: milestones,
+            startDate: start,
+            endDate: end,
+            mode: generationMode,
+            existingTasks: existing.take(100).toList(),
+          )
+          .timeout(requestTimeout);
+      if (!_current) return null;
       final fresh = _replacement
           ? generated
           : _withoutDuplicates(generated, existing);
@@ -187,7 +215,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       _existingMilestones = List.unmodifiable(milestones);
       return pendingGeneratedTasks;
     } catch (error) {
-      if (!_disposed) {
+      if (_current) {
         _errorMessage = AppException.messageFor(
           error,
           fallback: AppErrorMessages.generateTasksFailed,
@@ -195,7 +223,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       }
       return null;
     } finally {
-      if (!_disposed) {
+      if (_current) {
         _isGenerating = false;
         notifyListeners();
       }
@@ -204,7 +232,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
 
   @override
   Future<bool?> confirmGeneratedTasks() async {
-    if (_disposed ||
+    if (!_current ||
         _isGenerating ||
         _isConfirming ||
         _isRevising ||
@@ -226,20 +254,24 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
     _errorMessage = null;
     notifyListeners();
     try {
-      if (await _projects.getProjectBoard(projectId) != boardId) {
+      if (await _projects.getProjectBoard(projectId).timeout(requestTimeout) !=
+          boardId) {
         _errorMessage = AppErrorMessages.requestFailed;
         return null;
       }
+      if (!_current) return null;
       var fresh = _saveDraft;
       if (fresh == null) {
         final current = await _tasks.getTaskSummaries(boardId);
-        if (_disposed) return null;
+        if (!_current) return null;
         fresh = _replacement
             ? _pending!
             : _withoutDuplicates(_pending!, current);
       }
       if (fresh.isEmpty) {
+        _pending = null;
         _pendingConstraints = '';
+        saved = true;
         _feedbackMessage = AppErrorMessages.additionalTasksAlreadyExist;
         return true;
       }
@@ -261,20 +293,22 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
           requestId: _saveRequestId,
         );
       }
+      if (!_current) return null;
       _pendingConstraints = '';
       _pending = null;
       _saveDraft = null;
       _saveRequestId = null;
-      return _disposed ? null : true;
+      saved = true;
+      return true;
     } catch (_) {
-      if (!_disposed) {
+      if (_current) {
         _errorMessage = _replacement
             ? AppErrorMessages.replaceTaskListFailed
             : AppErrorMessages.addGeneratedTasksFailed;
       }
       return null;
     } finally {
-      if (!_disposed) {
+      if (_current) {
         _isConfirming = false;
         notifyListeners();
       }
@@ -298,7 +332,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
   @override
   Future<bool> reviseGeneratedTasks(String feedback) async {
     final text = feedback.trim();
-    if (_disposed ||
+    if (!_current ||
         _isGenerating ||
         _isConfirming ||
         _isRevising ||
@@ -326,28 +360,41 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
     _errorMessage = null;
     notifyListeners();
     try {
-      final project = await _projects.getProject(projectId);
-      if (project == null ||
+      final project = await _projects
+          .getProject(projectId)
+          .timeout(requestTimeout);
+      if (!_current ||
+          project == null ||
           project.status == 'archived' ||
-          await _projects.getProjectBoard(projectId) != boardId) {
+          await _projects.getProjectBoard(projectId).timeout(requestTimeout) !=
+              boardId) {
         throw const AppException(AppErrorMessages.requestFailed);
       }
-      final existing = await _tasks.getTaskSummaries(boardId);
-      final milestones = await _projects.getProjectMilestones(projectId);
-      final revised = await _generator.revise(
-        title: project.name,
-        description: project.description?.trim() ?? '',
-        constraints: _pendingConstraints,
-        projectId: projectId,
-        existingMilestones: milestones,
-        startDate: generationStartDate,
-        endDate: generationEndDate,
-        sourceMode: generationMode,
-        feedback: text,
-        currentDraft: _pending!,
-        existingTasks: existing.take(100).toList(),
-      );
-      if (_disposed) return false;
+      if (!_current) return false;
+      final existing = await _tasks
+          .getTaskSummaries(boardId)
+          .timeout(requestTimeout);
+      if (!_current) return false;
+      final milestones = await _projects
+          .getProjectMilestones(projectId)
+          .timeout(requestTimeout);
+      if (!_current) return false;
+      final revised = await _generator
+          .revise(
+            title: project.name,
+            description: project.description?.trim() ?? '',
+            constraints: _pendingConstraints,
+            projectId: projectId,
+            existingMilestones: milestones,
+            startDate: generationStartDate,
+            endDate: generationEndDate,
+            sourceMode: generationMode,
+            feedback: text,
+            currentDraft: _pending!,
+            existingTasks: existing.take(100).toList(),
+          )
+          .timeout(requestTimeout);
+      if (!_current) return false;
       final fresh = _replacement
           ? revised
           : _withoutDuplicates(revised, existing);
@@ -369,7 +416,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       _existingMilestones = List.unmodifiable(milestones);
       return true;
     } catch (error) {
-      if (!_disposed) {
+      if (_current) {
         _errorMessage = AppException.messageFor(
           error,
           fallback: AppErrorMessages.generateTasksFailed,
@@ -377,7 +424,7 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
       }
       return false;
     } finally {
-      if (!_disposed) {
+      if (_current) {
         _isRevising = false;
         notifyListeners();
       }
@@ -417,6 +464,11 @@ class AppendTaskGenerationViewModel extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _pending = _saveDraft = null;
+    _existingSummaries = const [];
+    _existingMilestones = const [];
+    _pendingConstraints = '';
+    _replacementVersion = _saveRequestId = null;
     super.dispose();
   }
 }

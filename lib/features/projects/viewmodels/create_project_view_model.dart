@@ -20,6 +20,7 @@ class CreateProjectViewModel extends ChangeNotifier
   CreateProjectViewModel(
     this._repository, {
     this.original,
+    this.canStartGeneration,
     this.generationTimeout = const Duration(seconds: 120),
     TaskGenerationRepository? generationRepository,
   }) : _generationRepository = generationRepository,
@@ -28,6 +29,9 @@ class CreateProjectViewModel extends ChangeNotifier
        draftName = original?.name ?? '',
        draftDescription = original?.description ?? '',
        draftConstraints = original?.constraints ?? '';
+  final bool Function()? canStartGeneration;
+  @override
+  bool get hasDraft => _pendingTasks != null;
   final Duration generationTimeout;
   bool get hasUnsavedFormChanges =>
       draftName.trim() != (original?.name ?? '').trim() ||
@@ -68,6 +72,7 @@ class CreateProjectViewModel extends ChangeNotifier
       !_isGeneratingTasks &&
       !hasPendingConfirmation;
   bool get isSaving => _isSaving;
+  @override
   bool get isGeneratingTasks => _isGeneratingTasks;
   @override
   bool get isConfirmingGeneratedTasks => _isConfirmingGeneratedTasks;
@@ -282,6 +287,7 @@ class CreateProjectViewModel extends ChangeNotifier
       notifyListeners();
       return null;
     }
+    if (canStartGeneration?.call() == false) return null;
     draftName = name;
     draftDescription = description;
     draftConstraints = constraints;
@@ -473,6 +479,18 @@ class CreateProjectViewModel extends ChangeNotifier
         notifyListeners();
       }
     }
+  }
+
+  void forgetFailedGeneration() {
+    if (_disposed ||
+        _isGeneratingTasks ||
+        _pendingTasks != null ||
+        _errorMessage == null) {
+      return;
+    }
+    _pendingName = _pendingDescription = null;
+    _pendingConstraints = '';
+    _errorMessage = null;
   }
 
   @override

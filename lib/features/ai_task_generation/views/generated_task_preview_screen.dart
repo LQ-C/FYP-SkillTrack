@@ -95,6 +95,11 @@ class _GeneratedTaskPreviewScreenState
     }
     setState(() => _isLeaving = true);
     viewModel.cancelGeneratedTaskPreview();
+    if (viewModel is AppendTaskGenerationViewModel) {
+      InitialGenerationScope.maybeOf(
+        context,
+      )?.finishBoard(viewModel as AppendTaskGenerationViewModel);
+    }
     AppRouter.back(context);
   }
 
@@ -181,7 +186,7 @@ class _GeneratedTaskPreviewScreenState
           viewModel.generationMode == TaskGenerationMode.replace;
       final theme = Theme.of(context);
       final retained = identical(
-        InitialGenerationScope.maybeOf(context)?.model,
+        InitialGenerationScope.maybeOf(context)?.plan,
         viewModel,
       );
       return UnsavedChangesGuard(

@@ -124,6 +124,7 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 | 12 | `supabase/migrations/012_mentorship_meet_links.sql` | Private meeting links for confirmed paid sessions |
 | 13 | `supabase/migrations/013_mentorship_booking_dates.sql` | Available dates and future slots today |
 | 14 | `supabase/migrations/014_task_progress_and_notification_updates.sql` | Task progress/checklist APIs and notification delete identity missing from the original snapshot |
+| 15 | `supabase/migrations/015_stalled_alert_optional_resource_title.sql` | Allow ordinary stalled-task notifications when no recommendation is selected |
 
 ### Upgrade an existing installation
 
@@ -138,6 +139,8 @@ The new numbers start a fresh-install history. Never replay the baseline or iden
 | Standalone task_meaningful_progress and notification_realtime_delete_filter | 014 |
 
 A database verified through local commit db8b6ab needs 012 and 013 plus any missing effects of 014. A database with all SQL through teammate commit f7ebf2a (including old 022 and 023) needs 009–011 plus any missing effects of 014. If that installation followed the old teammate README and skipped 022 and 023, apply 007–011 in order plus any missing effects of 014. For mixed installations apply only the missing effects. If only the old 019 grant is missing, apply that single grant from 004. Do not repeat the project status backfill. Before switching a CLI-managed installation to the new numbers, reconcile its migration ledger separately after schema comparison and rehearsal on a copy. Preserve the original ledger and backup.
+
+After the applicable upgrades above, apply 015. Installations already through 014 need only 015 for this fix.
 
 Historical upgrade fixtures use Git history and require both parent commits, db8b6ab and f7ebf2a, in the checkout. Older applied changes can be inspected there without installing their superseded scripts. Configure cron and Edge Functions separately using the sections below. Resource ranking changes reuse existing resource embeddings.
 
