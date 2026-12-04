@@ -67,14 +67,14 @@ void main() {
     await repo.changes.close();
   });
   testWidgets(
-    'combined dashboard preserves section order and original shortcuts',
+    'combined dashboard preserves section order and the library shortcut',
     (tester) async {
       tester.view.physicalSize = const Size(600, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repo = PopulatedDashboard();
-      var library = 0, mentorship = 0;
+      var library = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: HomeScreen(
@@ -84,9 +84,7 @@ void main() {
             onLibrary: (_) async {
               library++;
             },
-            onMentorship: () async {
-              mentorship++;
-            },
+            onMentorship: () async {},
           ),
         ),
       );
@@ -107,12 +105,10 @@ void main() {
       }
       expect(find.text('Quick actions'), findsNothing);
       expect(find.text('Task-bookmarked resources'), findsNothing);
+      expect(find.text('Learn together'), findsNothing);
       await tester.tap(find.text('Browse resources'));
       await tester.pumpAndSettle();
       expect(library, 1);
-      await tester.tap(find.text('Open mentorship'));
-      await tester.pumpAndSettle();
-      expect(mentorship, 1);
       await tester.pumpWidget(const SizedBox());
       await repo.changes.close();
     },

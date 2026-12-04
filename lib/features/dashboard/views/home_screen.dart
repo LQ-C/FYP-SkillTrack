@@ -126,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(meetingTime(meeting)),
+              Text(meetingTime(meeting.startsAt)),
               const SizedBox(height: 12),
               if (link == null)
                 const Text(
@@ -162,9 +162,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  String meetingTime(MentorshipMeeting meeting) =>
-      '${DateFormatter.calendarDate(meeting.startsAt)} · '
-      '${TimeOfDay.fromDateTime(meeting.startsAt).format(context)}';
+  String meetingTime(DateTime instant) {
+    final time = DateFormatter.malaysiaTime(instant);
+    return '${DateFormatter.calendarDate(time)} · '
+        '${TimeOfDay.fromDateTime(time).format(context)} MYT';
+  }
 
   void refresh() {
     if (mounted) setState(() {});
@@ -312,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     for (final meeting in meetings)
                       card(
                         'Session with ${meeting.mentorName}',
-                        meetingTime(meeting),
+                        meetingTime(meeting.startsAt),
                         icon: Icons.video_call_outlined,
                         onTap: joiningMeeting == null
                             ? () => showMeeting(meeting)
@@ -562,31 +564,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? null
                         : () => open(() => widget.onLibrary(null)),
                   ),
-                  const SizedBox(height: 16),
-                  if (widget.onMentorship != null) ...[
-                    HomeActionCard(
-                      icon: Icons.school_outlined,
-                      title: 'Learn together',
-                      description:
-                          'Find a mentor, offer your expertise and manage your sessions.',
-                      action: 'Open mentorship',
-                      onTap: opening
-                          ? null
-                          : () => open(
-                              widget.onMentorship!,
-                              refreshSection: 'session',
-                            ),
-                    ),
-                  ],
                   if (session != null &&
                       (widget.meetings == null ||
                           session.mentorId == widget.repository?.userId)) ...[
+                    const SizedBox(height: 16),
                     heading('Upcoming session'),
                     card(
                       session.mentorId == widget.repository?.userId
                           ? 'Learner: ${session.learnerName}'
                           : 'Mentor: ${session.mentorName}',
-                      '${DateFormatter.calendarDate(session.start)} · ${TimeOfDay.fromDateTime(session.start).format(context)} · Confirmed',
+                      '${meetingTime(session.start)} · Confirmed',
                       onTap: widget.onMentorship == null
                           ? null
                           : () => open(

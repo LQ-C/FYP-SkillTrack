@@ -125,6 +125,8 @@ In Supabase SQL Editor, review and execute these **whole files**, in this order:
 | 13 | `supabase/migrations/013_mentorship_booking_dates.sql` | Available dates and future slots today |
 | 14 | `supabase/migrations/014_task_progress_and_notification_updates.sql` | Task progress/checklist APIs and notification delete identity missing from the original snapshot |
 | 15 | `supabase/migrations/015_stalled_alert_optional_resource_title.sql` | Allow ordinary stalled-task notifications when no recommendation is selected |
+| 16 | `supabase/migrations/016_materials_purchase_expertise.sql` | Record the chosen expertise on materials checkout |
+| 17 | `supabase/migrations/017_mentor_materials_reviews.sql` | Allow a materials purchaser to review that mentor once |
 
 ### Upgrade an existing installation
 
@@ -140,7 +142,7 @@ The new numbers start a fresh-install history. Never replay the baseline or iden
 
 A database verified through local commit db8b6ab needs 012 and 013 plus any missing effects of 014. A database with all SQL through teammate commit f7ebf2a (including old 022 and 023) needs 009–011 plus any missing effects of 014. If that installation followed the old teammate README and skipped 022 and 023, apply 007–011 in order plus any missing effects of 014. For mixed installations apply only the missing effects. If only the old 019 grant is missing, apply that single grant from 004. Do not repeat the project status backfill. Before switching a CLI-managed installation to the new numbers, reconcile its migration ledger separately after schema comparison and rehearsal on a copy. Preserve the original ledger and backup.
 
-After the applicable upgrades above, apply 015. Installations already through 014 need only 015 for this fix.
+For a database verified through 014, apply missing changes in order: 015 (ordinary stalled alerts), 016 (purchase expertise), then 017 (materials reviews). GitHub commit `4e4edac` calls the last two scripts `015_materials_purchase_expertise.sql` and `016_mentor_materials_reviews.sql`. Their SQL is identical to canonical 016 and 017. Keep any existing applied identities. Skip the equivalent scripts wherever they were already applied, including via SQL Editor. Check the stalled-alert function separately: upstream 015 did not contain that fix. Replaying the review migration would attempt to replace an existing primary key.
 
 Historical upgrade fixtures use Git history and require both parent commits, db8b6ab and f7ebf2a, in the checkout. Older applied changes can be inspected there without installing their superseded scripts. Configure cron and Edge Functions separately using the sections below. Resource ranking changes reuse existing resource embeddings.
 
@@ -211,7 +213,7 @@ npx --yes supabase@3.1.0 functions deploy delete-account --remote=YOUR_PROJECT_R
 
 `--no-verify-jwt` disables the gateway check, not application authorization. Task generation/recommendations validate the user in their middleware; account deletion validates the caller/password; schedulers and push use their dedicated shared-secret headers. Do not remove those checks. `supabase/config.toml` also records gateway settings for the scheduler, recommendation and push endpoints.
 
-In **Explore**, select **Find next-level mentors** to get suggestions based on the latest completed session. In **Areas of expertise**, mentors can list one offering per line, such as `Mobile App Design - Beginner`. The function uses the server-side `GEMINI_API_KEY` for similar skill names. Exact skill matches also work when Gemini is unavailable.
+In **Explore**, select **Find next-level mentors** to get suggestions based on the expertise chosen for the latest paid materials purchase. For older purchases without recorded expertise, a single unambiguous offering on the mentor profile can supply the skill and level. Mentors select their teaching areas and levels in **Areas of expertise**. The function uses the server-side `GEMINI_API_KEY` for similar skill names. Exact skill matches also work when Gemini is unavailable.
 
 `register-mentor` and `mentor-payments` are retained implementations but are not prerequisites for the current app signup/open-role and demo-checkout flows. Do not enable a different historical workflow as part of basic setup.
 
@@ -467,7 +469,7 @@ lib/
     notifications/             Inbox, preferences, permission onboarding and push
 supabase/
   marketplace_history/         Guarded integrated schema snapshot and historical references
-  migrations/                  Canonical fresh-install SQL (001 through 014)
+  migrations/                  Canonical fresh-install SQL (001 through 017)
   setup/                       Private bucket setup, audits and attachment normalization
   functions/                   Edge Functions and shared backend code
   tests/                       Isolated backend/SQL fixtures

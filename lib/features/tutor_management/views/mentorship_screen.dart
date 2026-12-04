@@ -1,5 +1,6 @@
 import '../../educational_content/repositories/content_repository.dart';
 import 'package:skilltrack/app/router/app_router.dart';
+import 'package:skilltrack/core/utils/date_formatter.dart';
 import 'package:flutter/material.dart';
 import 'mentor_payments_screen.dart';
 import 'package:skilltrack/app/widgets/notice.dart';
@@ -249,19 +250,6 @@ class _MentorshipScreenState extends State<MentorshipScreen> {
     ]);
   }
 
-  Future<void> review(MentorshipSession session) async {
-    final value = await showDialog<({String text, int rating})>(
-      context: context,
-      builder: (_) => const MentorshipMessageDialog(review: true),
-    );
-    if (value != null && mounted) {
-      await vm.action(
-        () => widget.repository.review(session.id, value.rating, value.text),
-        'Thank you. Your feedback has been saved.',
-      );
-    }
-  }
-
   Widget sessions() => panel([
     heading('My sessions'),
     const Text('Manage your session requests and confirmed sessions here.'),
@@ -307,14 +295,14 @@ class _MentorshipScreenState extends State<MentorshipScreen> {
               own ? 'Learner: ${s.learnerName}' : 'Mentor: ${s.mentorName}',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            Text(sessionTime(context, s.start)),
-            Text('Ends ${sessionTime(context, s.end)}'),
+            Text(
+              '${sessionTime(context, DateFormatter.malaysiaTime(s.start))} MYT',
+            ),
+            Text(
+              'Ends ${sessionTime(context, DateFormatter.malaysiaTime(s.end))} MYT',
+            ),
             Chip(label: Text(s.status == 'accepted' ? 'Confirmed' : s.status)),
             Text(s.message),
-            if (!own && s.status == 'completed' && !s.reviewed)
-              const Text(
-                'How was your session? Share feedback about your mentor.',
-              ),
             Wrap(
               spacing: 8,
               children: [
@@ -324,11 +312,6 @@ class _MentorshipScreenState extends State<MentorshipScreen> {
                     s.status == 'accepted' &&
                     !s.end.isAfter(DateTime.now()))
                   action('Mark completed', 'completed'),
-                if (!own && s.status == 'completed' && !s.reviewed)
-                  TextButton(
-                    onPressed: vm.busy || vm.loading ? null : () => review(s),
-                    child: const Text('Rate this mentor'),
-                  ),
                 if (!own && s.reviewed) const Text('Feedback submitted'),
               ],
             ),

@@ -135,6 +135,7 @@ class _DemoCheckoutScreenState extends State<DemoCheckoutScreen> {
             ),
             const SizedBox(height: 12),
             Text(order.itemLabel),
+            if (order.materialsExpertise case final expertise?) Text(expertise),
             if (order.isSession)
               const Text('Payment confirms the selected session.'),
             const SizedBox(height: 20),

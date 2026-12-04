@@ -49,6 +49,8 @@ async function schema(db) {
 
 const scenarios = [
   { name: 'fresh', pending: migrations },
+  // Existing SQL Editor installs can have upstream 015/016 without the local stalled-alert fix.
+  { name: 'purchase/review branch', canonicalUpstream: '4e4edac', pending: migrations.slice(14, 15) },
   { name: 'local', commit: local, pending: migrations.slice(11) },
   { name: 'teammate', commit: teammate, pending: [...migrations.slice(8, 11), ...migrations.slice(13)] },
   {
@@ -83,9 +85,34 @@ async function checkBookingDates(db) {
   await db.exec('reset role');
 }
 
+async function checkMaterialsPurchase(db) {
+  const skill = 'Databases - Beginner';
+  await db.query("update tutor_profiles set is_listed=true, expertise=$2 where user_id=$1",
+    [mentor, skill + ';Flutter - Intermediate']);
+  await db.query('insert into mentor_payment_offers(mentor_id,amount) values ($1,1000) on conflict (mentor_id) do update set amount=excluded.amount', [mentor]);
+  await db.exec('set role authenticated');
+  const review = () => db.query("select review_mentor_materials($1,5,'Useful materials')", [mentor]);
+  const access = async () => (await db.query('select mentor_payment_access($1) as state', [mentor])).rows[0].state;
+  assert.equal((await access()).materials, false);
+  await assert.rejects(review, /before leaving a review/);
+  await assert.rejects(db.query('select prepare_materials_checkout($1,null)', [mentor]), /Choose an expertise/);
+  await assert.rejects(db.query("select prepare_materials_checkout($1,'Missing')", [mentor]), /no longer available/);
+  const order = (await db.query('select id,materials_expertise from prepare_materials_checkout($1,$2)', [mentor, skill])).rows[0];
+  assert.equal(order.materials_expertise, skill);
+  assert.equal((await access()).purchased_materials, false);
+  await db.query("select complete_demo_mentor_payment($1,'success')", [order.id]);
+  assert.equal((await access()).materials, true);
+  await review();
+  await review();
+  assert.equal((await access()).reviewed_materials, true);
+  await db.exec('reset role');
+  const count = await db.query('select count(*)::int as n from mentor_reviews where materials_payment_id=$1', [order.id]);
+  assert.equal(count.rows[0].n, 1);
+}
+
 test('fresh install and branch upgrades converge in isolated PostgreSQL', async () => {
   const versions = migrations.map(name => name.slice(0, 3));
-  assert.deepEqual(versions, Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(3, '0')));
+  assert.deepEqual(versions, Array.from({ length: 17 }, (_, i) => String(i + 1).padStart(3, '0')));
   let expected;
   for (const scenario of scenarios) {
     const db = new PGlite({ extensions: { vector, pgcrypto, uuid_ossp, pg_stat_statements } });
@@ -96,6 +123,12 @@ test('fresh install and branch upgrades converge in isolated PostgreSQL', async 
         create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
         create publication supabase_realtime;`);
       await db.exec(platform);
+      if (scenario.canonicalUpstream) {
+        const ref = scenario.canonicalUpstream;
+        const originals = [...migrations.slice(0, 14),
+          '015_materials_purchase_expertise.sql', '016_mentor_materials_reviews.sql'];
+        for (const file of originals) await run(db, original(ref, 'migrations/' + file), file);
+      }
       if (scenario.commit) {
         const tree = execFileSync('git', ['ls-tree', '--name-only', scenario.commit + ':supabase/migrations'],
           { cwd: root, encoding: 'utf8' });
@@ -116,6 +149,7 @@ test('fresh install and branch upgrades converge in isolated PostgreSQL', async 
         await account(db, learner, 'student');
       }
       await checkBookingDates(db);
+      await checkMaterialsPurchase(db);
       const snapshot = await schema(db);
       if (expected) assert.deepEqual(snapshot, expected, scenario.name);
       else expected = snapshot;

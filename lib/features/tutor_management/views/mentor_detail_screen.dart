@@ -8,6 +8,7 @@ import '../models/tutor_models.dart';
 import '../repositories/tutor_repository.dart';
 import '../viewmodels/tutor_view_model.dart';
 import '../widgets/session_booking_dialog.dart';
+import '../widgets/tutor_forms.dart';
 import '../models/mentor_payment.dart';
 import 'mentor_payments_screen.dart';
 import 'demo_checkout_screen.dart';
@@ -84,7 +85,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
   String? get accountRole => vm.accountRole;
   bool get current => mounted && vm.current;
   int tab = 0;
-  final tabScroll = [ScrollController(), ScrollController()];
+  final tabScroll = List.generate(3, (_) => ScrollController());
   @override
   void initState() {
     super.initState();
@@ -106,6 +107,46 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
   }
 
   Future<void> load() => vm.load();
+
+  Future<void> reviewMaterials() async {
+    if (!current ||
+        busy ||
+        !access.purchasedMaterials ||
+        access.reviewedMaterials) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+      success = null;
+    });
+    try {
+      final value = await showDialog<({String text, int rating})>(
+        context: context,
+        builder: (_) => const MentorshipMessageDialog(review: true),
+      );
+      if (value == null || !current) return;
+      await widget.repository.review(
+        widget.mentor.id,
+        value.rating,
+        value.text,
+      );
+      if (!current) return;
+      setState(() {
+        access = MentorPaymentAccess(
+          materials: access.materials,
+          credits: access.credits,
+          purchasedMaterials: access.purchasedMaterials,
+          reviewedMaterials: true,
+        );
+        success = 'Thank you. Your review has been saved.';
+      });
+    } catch (e) {
+      if (current) setState(() => error = tutorError(e));
+    } finally {
+      if (current) setState(() => busy = false);
+    }
+  }
 
   Future<void> refreshPayment() async {
     if (!current || busy) return;
@@ -185,8 +226,37 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
       error = null;
     });
     try {
+      final offerings = widget.mentor.expertise
+          .split(RegExp(r'[\n;]+'))
+          .map((entry) => entry.trim())
+          .where(
+            (entry) => RegExp(
+              r'^.{2,100}?\s*[-–—:]\s*(beginner|intermediate|advanced)$',
+              caseSensitive: false,
+            ).hasMatch(entry),
+          )
+          .toSet()
+          .toList();
+      String? expertise = offerings.firstOrNull;
+      if (offerings.length > 1) {
+        expertise = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('Which area are you buying materials for?'),
+            children: [
+              for (final offering in offerings)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, offering),
+                  child: Text(offering),
+                ),
+            ],
+          ),
+        );
+        if (expertise == null || !current) return;
+      }
       final order = await widget.repository.prepareDemoPayment(
         widget.mentor.id,
+        expertise: expertise,
       );
       if (!mounted || !vm.current) return;
       final paid = await Navigator.push<bool>(
@@ -200,7 +270,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
         if (paid == true) {
           setState(
             () => success =
-                'Payment successful. Your learning materials are unlocked.',
+                'Materials unlocked. Find next-level mentors in Explore.',
           );
         }
         await load();
@@ -403,7 +473,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
       );
     }
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Mentor'),
@@ -437,7 +507,7 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: RefreshIndicator(
-              onRefresh: load,
+              onRefresh: tab == 2 ? vm.loadReviews : load,
               child: ListView(
                 key: PageStorageKey(tab),
                 controller: tabScroll[tab],
@@ -513,16 +583,18 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                       setState(() {
                         tab = i;
                       });
+                      if (i == 2) vm.loadReviews();
                     },
                     tabs: const [
                       Tab(text: 'Learning Materials'),
                       Tab(text: 'Sessions'),
+                      Tab(text: 'Reviews'),
                     ],
                   ),
                   const SizedBox(height: 12),
                   if (vm.loadingAccount || (tab == 1 && vm.loadingSessions))
                     const LinearProgressIndicator(),
-                  if (error != null) ...[
+                  if (tab != 2 && error != null) ...[
                     Notice(error!, error: true),
                     TextButton(
                       onPressed: busy ? null : load,
@@ -530,9 +602,21 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                     ),
                   ],
                   if (success != null) Notice(success!),
-                  if (vm.paymentError != null)
+                  if (tab != 2 && vm.paymentError != null)
                     Notice(vm.paymentError!, error: true),
                   if (tab == 0) ...[
+                    if (accountRole == 'student' && access.reviewedMaterials)
+                      const Text('Review submitted')
+                    else if (accountRole == 'student' &&
+                        access.purchasedMaterials)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : reviewMaterials,
+                          icon: const Icon(Icons.star_outline),
+                          label: const Text('Review this mentor'),
+                        ),
+                      ),
                     if (vm.loadingMaterials) const LinearProgressIndicator(),
                     if (vm.materialsError != null) ...[
                       Notice(vm.materialsError!, error: true),
@@ -571,13 +655,13 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                           child: const Text('Load more materials'),
                         ),
                     ],
-                  ] else ...[
+                  ] else if (tab == 1) ...[
                     Text(
                       'Available sessions',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Text(
-                      'Times follow the mentor’s schedule. Choose a weekday, then pick a date and time. Sessions last up to one hour.',
+                      'Weekdays follow the mentor’s schedule. Choose a weekday, then pick a date and time in Malaysia time (MYT). Sessions last up to one hour.',
                     ),
                     Text(
                       'Session price: ${sessionPaymentOffer.price}. Materials purchase is required first.',
@@ -627,6 +711,47 @@ class _MentorDetailScreenState extends State<MentorDetailScreen> {
                                         : 'Choose session · ${sessionPaymentOffer.price}',
                                   ),
                                 ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ] else ...[
+                    if (vm.loadingReviews)
+                      const LinearProgressIndicator()
+                    else if (vm.reviewsError case final message?) ...[
+                      Notice(message, error: true),
+                      TextButton(
+                        onPressed: vm.loadReviews,
+                        child: const Text('Retry reviews'),
+                      ),
+                    ] else if (vm.reviews.isEmpty)
+                      const Text('No reviews yet.'),
+                    for (final review in vm.reviews)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                label: '${review.rating} out of 5 stars',
+                                child: Row(
+                                  children: [
+                                    for (var star = 1; star <= 5; star++)
+                                      Icon(
+                                        star <= review.rating
+                                            ? Icons.star_rounded
+                                            : Icons.star_outline_rounded,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.primary,
+                                        size: 20,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(review.review),
                             ],
                           ),
                         ),

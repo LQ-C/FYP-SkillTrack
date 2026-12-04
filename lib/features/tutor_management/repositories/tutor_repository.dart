@@ -20,7 +20,10 @@ abstract class TutorRepository {
   Future<MentorPaymentAccess> paymentAccess(String mentorId);
   Future<List<MentorPaymentOrder>> paymentOrders();
   Future<void> savePaymentOffer(int amount);
-  Future<MentorPaymentOrder> prepareDemoPayment(String mentorId);
+  Future<MentorPaymentOrder> prepareDemoPayment(
+    String mentorId, {
+    String? expertise,
+  });
   Future<MentorPaymentOrder> prepareSessionPayment(String slotId);
   Future<void> completeDemoPayment(String orderId, String outcome);
   Future<void> refreshPayments();
@@ -50,7 +53,7 @@ abstract class TutorRepository {
   Future<void> deleteSlot(String id);
   Future<void> request(String slotId, String message);
   Future<void> respond(String requestId, String status);
-  Future<void> review(String requestId, int rating, String review);
+  Future<void> review(String mentorId, int rating, String review);
 }
 
 abstract interface class MentorProgressionSource {

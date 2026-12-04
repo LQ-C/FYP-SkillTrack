@@ -1,4 +1,5 @@
 import 'package:skilltrack/features/tutor_management/models/mentor_payment.dart';
+import 'package:skilltrack/features/tutor_management/models/tutor_models.dart';
 import 'package:skilltrack/features/tutor_management/views/demo_checkout_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -75,10 +76,36 @@ class AccountTutors extends PaymentTutors implements TutorSessionSource {
 
 class CheckoutTutors extends PaymentTutors {
   int prepared = 0;
+  String? selectedExpertise;
+  ({String mentorId, int rating, String text})? submittedReview;
+
   @override
-  Future<MentorPaymentOrder> prepareDemoPayment(String mentorId) async {
+  Future<MentorPaymentAccess> paymentAccess(String mentorId) async =>
+      MentorPaymentAccess(
+        materials: materials,
+        purchasedMaterials: materials,
+        reviewedMaterials: submittedReview != null,
+      );
+
+  @override
+  Future<void> review(String mentorId, int rating, String review) async {
+    submittedReview = (mentorId: mentorId, rating: rating, text: review);
+  }
+
+  @override
+  Future<List<MentorFeedback>> feedback(String mentorId) async => [
+    if (submittedReview case final review? when review.mentorId == mentorId)
+      MentorFeedback.fromJson({'rating': review.rating, 'review': review.text}),
+  ];
+
+  @override
+  Future<MentorPaymentOrder> prepareDemoPayment(
+    String mentorId, {
+    String? expertise,
+  }) async {
     prepared++;
-    return super.prepareDemoPayment(mentorId);
+    selectedExpertise = expertise;
+    return super.prepareDemoPayment(mentorId, expertise: expertise);
   }
 
   @override
@@ -188,49 +215,83 @@ void main() {
       }
     });
   }
-  testWidgets(
-    'checkout return refreshes access and duplicate unlock taps open once',
-    (tester) async {
-      final tutors = CheckoutTutors()
-        ..userId = 'student'
-        ..accountRole = 'student';
-      final content = Previews();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MentorDetailScreen(
-            repository: tutors,
-            mentor: mentor(),
-            content: content,
-          ),
+  testWidgets('a successful materials checkout unlocks one mentor review', (
+    tester,
+  ) async {
+    final tutors = CheckoutTutors()
+      ..userId = 'student'
+      ..accountRole = 'student';
+    final content = Previews();
+    const chosenExpertise = 'Mobile Application Design - Beginner';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MentorDetailScreen(
+          repository: tutors,
+          mentor: mentor(expertise: 'Programming - Advanced\n$chosenExpertise'),
+          content: content,
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Unlock Materials').hitTestable(),
-        150,
-        scrollable: find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-        ),
-      );
-      await tester.tap(find.text('Unlock Materials'));
-      await tester.tap(find.text('Unlock Materials'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(tutors.prepared, 1);
-      expect(find.byType(DemoCheckoutScreen), findsOneWidget);
-      await tutors.completeDemoPayment('demo', 'success');
-      tester.state<NavigatorState>(find.byType(Navigator)).pop(true);
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('View details'),
-        150,
-        scrollable: find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-        ),
-      );
-      expect(find.text('Unlock Materials'), findsNothing);
-      expect(content.fullReads, 0);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    final reviewButton = find.text('Review this mentor');
+    expect(reviewButton, findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Unlock Materials').hitTestable(),
+      150,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
+    await tester.tap(find.text('Unlock Materials'));
+    await tester.tap(find.text('Unlock Materials'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(tutors.prepared, 0);
+    await tester.tap(find.text(chosenExpertise));
+    await tester.pumpAndSettle();
+    expect(tutors.prepared, 1);
+    expect(tutors.selectedExpertise, chosenExpertise);
+    expect(find.byType(DemoCheckoutScreen), findsOneWidget);
+    await tutors.completeDemoPayment('demo', 'success');
+    tester.state<NavigatorState>(find.byType(Navigator)).pop(true);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('View details'),
+      150,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
+    expect(find.text('Unlock Materials'), findsNothing);
+    expect(content.fullReads, 0);
+    await tester.ensureVisible(reviewButton);
+    await tester.tap(reviewButton);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star_outline_rounded), findsNWidgets(5));
+    await tester.tap(find.byTooltip('4 stars'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
+    expect(find.byIcon(Icons.star_outline_rounded), findsOneWidget);
+    const feedback = 'The Flutter materials were easy to follow.';
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Your feedback'),
+      feedback,
+    );
+    await tester.tap(find.text('Submit review'));
+    await tester.pumpAndSettle();
+    expect(tutors.submittedReview, (
+      mentorId: 'mentor',
+      rating: 4,
+      text: feedback,
+    ));
+    expect(reviewButton, findsNothing);
+    expect(find.text('Review submitted'), findsOneWidget);
+    await tester.ensureVisible(find.text('Reviews'));
+    await tester.tap(find.text('Reviews'));
+    await tester.pumpAndSettle();
+    expect(find.text(feedback), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
+    expect(find.byIcon(Icons.star_outline_rounded), findsOneWidget);
+  });
   testWidgets(
     'switching tabs keeps loaded previews and booking tap opens one dialog',
     (tester) async {

@@ -21,6 +21,7 @@ class MentorDetailViewModel extends ViewModel {
             invalid = true;
             resources = [];
             slots = [];
+            reviews = [];
             access = const MentorPaymentAccess();
           });
         }
@@ -44,6 +45,9 @@ class MentorDetailViewModel extends ViewModel {
   bool get own => owner == mentorId;
   bool get unlocked => own || (accountRole == 'student' && access.materials);
   List<MentorSlot> slots = [];
+  List<MentorFeedback> reviews = [];
+  bool loadingReviews = false;
+  String? reviewsError;
   List<LearningResource> resources = [];
   MentorPaymentOffer? offer;
   MentorPaymentAccess access = const MentorPaymentAccess();
@@ -115,6 +119,24 @@ class MentorDetailViewModel extends ViewModel {
       if (current) update(() => error = tutorError(e));
     } finally {
       if (current) update(() => loadingSessions = false);
+    }
+  }
+
+  Future<void> loadReviews() async {
+    if (!current || loadingReviews) return;
+    update(() {
+      loadingReviews = true;
+      reviewsError = null;
+    });
+    try {
+      final values = await repository
+          .feedback(mentorId)
+          .timeout(requestTimeout);
+      if (current) update(() => reviews = values);
+    } catch (_) {
+      if (current) update(() => reviewsError = 'Could not load reviews.');
+    } finally {
+      if (current) update(() => loadingReviews = false);
     }
   }
 
