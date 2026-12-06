@@ -4362,7 +4362,6 @@ begin
     if p_action = 'pause' then
       v_started_at := null;
     else
-      -- A repeated resume preserves the original session start.
       v_started_at := coalesce(v_task.tracking_started_at, v_now);
     end if;
   end if;
